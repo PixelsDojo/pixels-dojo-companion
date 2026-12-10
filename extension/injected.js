@@ -13,6 +13,17 @@
 (function () {
   'use strict';
 
+  // Debug logging is off for players. console.log() calls in this file only
+  // print when debug is on: run  localStorage.pxCompanionDebug = '1'  in the
+  // game tab's console and reload. Warnings and errors always print.
+  const console = Object.assign(Object.create(window.console), {
+    log: function () {
+      let on = false;
+      try { on = window.PX_COMPANION_DEBUG === true || window.localStorage.getItem('pxCompanionDebug') === '1'; } catch (_) {}
+      if (on) window.console.log.apply(window.console, arguments);
+    },
+  });
+
   const TAG = '[Pixels Companion]';
 
   // ---------------------------------------------------------------------------
@@ -36,7 +47,13 @@
 
 
   // Must match BACKEND_URL in content.js.
-  const _BACKEND_URL = 'https://content-hq-production.up.railway.app';
+  const _BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion';
+  // Extension version, sent as ?v= on every backend call so the server logs show
+  // which versions are still in use. Must match manifest.json "version".
+  const _EXT_VERSION = '0.3.3';
+  function _backend(path) {
+    return _BACKEND_URL + path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + _EXT_VERSION;
+  }
 
   function _recordAuthToken(auth, url) {
     if (!auth) return;
@@ -1807,7 +1824,7 @@
         const payload = JSON.stringify({
           items: [{ itemId, minPrice, avgPrice, volume: volume ?? 0, listings: listings ?? [] }],
         });
-        _origFetch(`${_BACKEND_URL}/api/market/prices`, {
+        _origFetch(_backend(`/api/market/prices`), {
           method:  'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body:    payload,
@@ -2004,7 +2021,7 @@
 
     async function _loadPriorityQueue() {
       try {
-        const res = await _origFetch(`${_BACKEND_URL}/api/market/priority-items`, {
+        const res = await _origFetch(_backend(`/api/market/priority-items`), {
           headers: { Accept: 'application/json' },
         });
         if (!res.ok) { console.log(TAG, '[market] priority-items: non-ok', res.status); return []; }
@@ -2034,7 +2051,7 @@
       if (_collectorPaused) return;
       // Ask backend which staples are now stale (2 h threshold)
       try {
-        const res = await _origFetch(`${_BACKEND_URL}/api/market/priority-items`, {
+        const res = await _origFetch(_backend(`/api/market/priority-items`), {
           headers: { Accept: 'application/json' },
         });
         if (!res.ok) return;
@@ -2732,7 +2749,8 @@
         const wv = getScene()?.cameras?.main?.worldView;
         if (!wv) return;
 
-        const key = `${Math.round(wv.x)},${Math.round(wv.y)}`;
+        const zoom = getScene()?.cameras?.main?.zoom;
+        const key = `${Math.round(wv.x)},${Math.round(wv.y)},${Math.round(wv.width)},${Math.round(wv.height)},${zoom}`;
         if (key !== lastCamKey) {
           handleStateUpdate('camera moved', {
             x: Math.round(wv.x),
@@ -2748,6 +2766,7 @@
             scrollY:     wv.y,
             worldWidth:  wv.width,
             worldHeight: wv.height,
+            zoom:        (typeof zoom === 'number' && zoom > 0) ? zoom : null,
           });
           lastCamKey = key;
         }
@@ -4091,54 +4110,6 @@
   // Expected: browser downloads "pixels-companion-export-YYYY-MM-DD.json"
   window.exportCompanionData = function () {
     saveToCompanion('__export', {});
-  };
-
-  // Scan localStorage for anything that looks like a JWT (three dot-separated
-  // base64url segments, length > 80).  Call from DevTools to confirm the
-  // storage key if a fallback is needed:
-  //
-  //   diagLocalStorageJWTs()
-  //
-  // Expected output: array of { key, preview } for each candidate.
-  window.diagLocalStorageJWTs = function () {
-    const found = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      const v = localStorage.getItem(k);
-      if (v && v.split('.').length === 3 && v.length > 80) {
-        found.push({ key: k, preview: v.slice(0, 40) + '…' });
-      }
-    }
-    console.log(TAG, 'localStorage JWT candidates:', found);
-    return found;
-  };
-
-  // Verify token capture + endpoint shape.  Call from DevTools once the game
-  // has been running for a few seconds (after the first auth'd fetch fires):
-  //
-  //   testMarketplaceFetch('itm_someItemId', 'somePlayerId')
-  //
-  // If getSessionToken() returns null, open the marketplace panel first to
-  // trigger a game fetch and then try again.
-  window.testMarketplaceFetch = async function (itemId, playerId) {
-    const token = getSessionToken();
-    if (!token) {
-      console.warn(TAG, 'No token captured yet — open the marketplace panel to trigger a game fetch first.');
-      return null;
-    }
-    const url = `https://pixels-server.pixels.xyz/v1/marketplace/item/${itemId}?pid=${playerId}`;
-    const res = await _origFetch(url, {
-      headers: {
-        Authorization: token,
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'application/json',
-        Origin: 'https://pixels.xyz',
-        Referer: 'https://pixels.xyz/',
-      },
-    });
-    const data = await res.json().catch(() => '(non-JSON response)');
-    console.log(TAG, 'marketplace test — status:', res.status, 'data:', data);
-    return data;
   };
 
 })();

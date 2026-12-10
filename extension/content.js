@@ -16,11 +16,28 @@
 (function () {
   'use strict';
 
+  // Debug logging is off for players. console.log() calls in this file only
+  // print when debug is on: run  localStorage.pxCompanionDebug = '1'  in the
+  // game tab's console and reload. Warnings and errors always print.
+  const console = Object.assign(Object.create(window.console), {
+    log: function () {
+      let on = false;
+      try { on = window.PX_COMPANION_DEBUG === true || window.localStorage.getItem('pxCompanionDebug') === '1'; } catch (_) {}
+      if (on) window.console.log.apply(window.console, arguments);
+    },
+  });
+
   const TAG = '[Pixels Companion]';
 
-  // Railway backend URL — update this after deployment.
+  // Backend: the companion API on the Pixels Dojo site.
   // Set to an empty string to disable backend reporting without removing any code.
-  const BACKEND_URL = 'https://content-hq-production.up.railway.app';
+  const BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion';
+  // Every backend call carries ?v=<extension version>, so the server logs show
+  // which versions are still in use.
+  const EXT_VERSION = chrome.runtime.getManifest().version;
+  function backendUrl(path) {
+    return BACKEND_URL + path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + EXT_VERSION;
+  }
 
   // ---------------------------------------------------------------------------
   // Inject injected.js into the page's own JS context.
@@ -180,7 +197,7 @@
   function reportToBackend(snapshot) {
     if (!BACKEND_URL || !snapshot?.landId) return;
     console.log(TAG, '[land-report] sending', snapshot.landId, 'soilTiers=' + JSON.stringify(snapshot.soilTiers || {}));
-    fetch(`${BACKEND_URL}/api/land-report`, {
+    fetch(backendUrl(`/api/land-report`), {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify(snapshot),
@@ -256,7 +273,7 @@
           // Merge backend chests into local cache (backend is source of truth across reinstalls)
           if (pid !== 'unknown') {
             try {
-              const resp = await fetch(`${BACKEND_URL}/api/player-storage?playerId=${encodeURIComponent(pid)}`);
+              const resp = await fetch(backendUrl(`/api/player-storage?playerId=${encodeURIComponent(pid)}`));
               if (resp.ok) {
                 const backendChests = await resp.json();
                 for (const [mid, chest] of Object.entries(backendChests)) {
@@ -315,7 +332,7 @@
           // Also persist to backend so data survives reinstall
           const pid = companion.latestPlayerContext?.playerId;
           if (pid) {
-            fetch(`${BACKEND_URL}/api/player-storage/chest`, {
+            fetch(backendUrl(`/api/player-storage/chest`), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ playerId: pid, mid, ...chestVal }),
@@ -330,7 +347,7 @@
           await storageDeleteKey(`chestCache_${mid}`);
           const pid2 = companion.latestPlayerContext?.playerId;
           if (pid2) {
-            fetch(`${BACKEND_URL}/api/player-storage/chest?playerId=${encodeURIComponent(pid2)}&mid=${encodeURIComponent(mid)}`, {
+            fetch(backendUrl(`/api/player-storage/chest?playerId=${encodeURIComponent(pid2)}&mid=${encodeURIComponent(mid)}`), {
               method: 'DELETE',
             }).catch(() => { /* fire-and-forget */ });
           }
@@ -426,7 +443,54 @@
   // ---------------------------------------------------------------------------
   const companion = (() => {
     let latestPlayerContext = null;
-    let latestCameraFrame   = null; // {scrollX, scrollY, worldWidth, worldHeight}
+    let latestCameraFrame   = null; // {scrollX, scrollY, worldWidth, worldHeight, zoom}
+
+    // ---- Map zoom ------------------------------------------------------------
+    // The game's camera zoom (read-only, from injected.js). At BASE_ZOOM Pixin
+    // looks exactly as before (scale 2, 480 px right of the player). At other
+    // zooms his size and his distance from the player are multiplied by
+    // zoom / BASE_ZOOM, so he keeps the same size and distance compared with the
+    // player's character. The speech bubble never scales.
+    const BASE_ZOOM       = 1;      // the game's normal zoom
+    const MIN_SIZE_FACTOR = 0.375;  // never smaller than 48 px tall (stays clickable)
+    const MAX_FACTOR      = 4;
+    let zoomFactor        = 1;      // smoothed factor used for drawing
+    let zoomLastTick      = 0;
+    let zoomLoggedFor     = null;
+    let zoomLoggedAt      = 0;
+
+    function targetZoomFactor(cam) {
+      const z = cam && cam.zoom;
+      if (typeof z !== 'number' || !(z > 0)) return 1;
+      const t = Date.now();
+      if (zoomLoggedFor !== z && t - zoomLoggedAt > 2000) {
+        zoomLoggedFor = z;
+        zoomLoggedAt  = t;
+        console.info(TAG, '[zoom] game zoom', z, '(normal =', BASE_ZOOM + ')');
+      }
+      return Math.max(0.05, Math.min(MAX_FACTOR, z / BASE_ZOOM));
+    }
+
+    // Eases zoomFactor towards the game's zoom (about 90% of the way in 150 ms),
+    // so Pixin glides while the player zooms instead of jumping.
+    function stepZoomFactor(cam) {
+      const now = performance.now();
+      const dt = zoomLastTick ? Math.min(100, now - zoomLastTick) : 1000;
+      zoomLastTick = now;
+      const target = targetZoomFactor(cam);
+      const a = 1 - Math.exp(-dt / 65);
+      zoomFactor += (target - zoomFactor) * a;
+      if (Math.abs(target - zoomFactor) < 0.001) zoomFactor = target;
+      return zoomFactor;
+    }
+
+    // Distance factor = the real zoom factor; size factor has a floor.
+    function sizeFactor() { return Math.max(MIN_SIZE_FACTOR, zoomFactor); }
+
+    // Where Pixin was drawn this frame (screen px), shared with the panel so the
+    // bubble always follows his head.
+    let spriteCentreX = null;
+    let spriteHeadY   = null;
     let currentPersona = 'pixin';   // overwritten by saved preference in init()
     let isOpen = false;
     let isBusy = false;
@@ -558,7 +622,8 @@
           height: 64px;
           background-repeat: no-repeat;
           image-rendering: pixelated;
-          transform: scale(2);
+          /* --px-s = 2 × map-zoom factor, set every frame by updateFloatSprite() */
+          transform: scale(var(--px-s, 2));
           transform-origin: bottom center;
           z-index: 99997;
           cursor: pointer;
@@ -1178,7 +1243,7 @@
         #px-float-sprite.px-sprite-goat-trans-left {
           background-image: url('${urls.royagiTrans}');
           background-size: 48px 64px;
-          transform: scale(-2, 2);
+          transform: scale(calc(var(--px-s, 2) * -1), var(--px-s, 2));
           transform-origin: bottom center;
         }
         /* Royagi walk — 10 frames, 480×64, 250ms/frame */
@@ -1843,11 +1908,23 @@
       const screen = worldToScreen(null, null, cam);
       if (!screen) return;
 
-      // Layout box 48×64; scale(2) origin bottom-center.
-      // Horizontal: sprite center 480px right of player → layout left = screen.x + 480 − 24.
-      // Vertical: 0 offset → layout top at screen.y (level with player, not above).
-      el.style.left = Math.round(screen.x + 456) + 'px';
-      el.style.top  = Math.round(screen.y + 256) + 'px';
+      // Layout box 48×64, scaled from bottom-center by --px-s (2 at normal zoom).
+      // At normal zoom: sprite centre 480 px right of the player, sprite bottom
+      // 320 px below the camera centre (layout left = x + 456, top = y + 256).
+      // Both distances scale with the map zoom; the size has a minimum.
+      const k  = stepZoomFactor(cam);
+      const ks = sizeFactor();
+      const visW = 96 * ks, visH = 128 * ks;
+      // Keep the whole sprite on screen (16 px margin) when a big zoom would
+      // push him past the edge.
+      const margin = 16;
+      const cx     = Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + 480 * k));
+      const bottom = Math.max(visH + margin, Math.min(window.innerHeight - margin, screen.y + 320 * k));
+      el.style.setProperty('--px-s', (2 * ks).toFixed(4));
+      el.style.left = (cx - 24).toFixed(1) + 'px';
+      el.style.top  = (bottom - 64).toFixed(1) + 'px';
+      spriteCentreX = cx;
+      spriteHeadY   = bottom - visH;
     }
 
     // Positions the panel so its bottom (including tail) sits just above the
@@ -1863,14 +1940,17 @@
       const screen = worldToScreen(null, null, cam);
       if (!screen) return;
 
-      // Sprite top CSS = screen.y + 256. Scale(2) from bottom-center:
-      // visual top = (screen.y + 256) − 64 = screen.y + 192.
-      // Place panel bottom 8 px above visual top → screen.y + 192 − 8 = screen.y + 184.
-      // bottom CSS = window.innerHeight − (screen.y + 184) = innerHeight − screen.y − 184.
-      const panelBottom = window.innerHeight - screen.y - 184;
+      // The panel (speech bubbles) is NEVER scaled. It follows Pixin's head:
+      // sprite bottom = screen.y + 320·k, visual height = 64 · 2·ks, so
+      // visual top = screen.y + 320·k − 128·ks. Panel bottom sits 8 px above it.
+      // (At normal zoom this is the old screen.y + 184.)
+      // Uses the position updateFloatSprite() drew this frame.
+      const headY = spriteHeadY != null ? spriteHeadY : screen.y + 192;
+      const panelBottom = window.innerHeight - (headY - 8);
 
-      // Sprite horizontal center = screen.x + 480. Shift panel further right to avoid game UI.
-      const panelLeft = screen.x + 480 - 100; // = screen.x + 380
+      // Panel starts 100 px left of Pixin's centre.
+      const centreX = spriteCentreX != null ? spriteCentreX : screen.x + 480;
+      const panelLeft = centreX - 100;
       const clampedLeft = Math.max(8, Math.min(window.innerWidth - 456, panelLeft));
       const clampedBottom = Math.round(Math.max(10, panelBottom));
 
@@ -1986,7 +2066,7 @@
 
       try {
         const ctx = latestPlayerContext ?? {};
-        const res = await fetch(`${BACKEND_URL}/ask`, {
+        const res = await fetch(backendUrl(`/ask`), {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           signal:  controller.signal,
@@ -2604,7 +2684,7 @@
     }
 
     function nbFetch(path, options) {
-      return fetch(`${BACKEND_URL}${path}`, {
+      return fetch(backendUrl(`${path}`), {
         headers: { 'Content-Type': 'application/json' },
         ...(options || {}),
       });
@@ -2651,7 +2731,7 @@
       if (_storageMetaLoading) return null;
       _storageMetaLoading = true;
       try {
-        const res = await fetch(`${BACKEND_URL}/api/items-meta`);
+        const res = await fetch(backendUrl(`/api/items-meta`));
         if (res.ok) _storageMeta = await res.json();
       } catch (_) {}
       _storageMetaLoading = false;

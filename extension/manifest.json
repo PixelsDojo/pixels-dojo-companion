@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Pixels Dojo Companion",
   "short_name": "Pixels Dojo",
-  "version": "0.3.2",
-  "description": "Your AI companion for Pixels Online — get instant answers, strategy advice, and live updates from Pixin, Royagi, or Nyanko, right in the game.",
+  "version": "0.3.3",
+  "description": "Your AI companion for Pixels Online: instant answers, strategy tips and reminders from Pixin, Royagi or Nyanko, right in the game.",
   "author": "Pixels Dojo",
   "icons": {
     "16":  "assets/icon-16.png",

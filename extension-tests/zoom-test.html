@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- Fake Pixels map for testing how the floating Pixin follows the map zoom.
+     Open through a local web server from the repo root, e.g.
+       npx http-server . -p 8080   then  http://localhost:8080/extension-tests/zoom-test.html?zoom=1
+     ?zoom=   the fake camera zoom (default 1). ?open=1 opens the speech bubble.
+     ?animate=1 zooms smoothly between 0.6 and 1.6 to check for jumps.
+     The page never talks to Pixels: it fakes the messages injected.js sends. -->
+<html><head><meta charset="utf-8"><title>Pixin zoom test</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  #label{position:fixed;left:12px;top:12px;z-index:100000;color:#fff;font:bold 18px monospace;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:6px}
+</style>
+<script>
+  // Minimal stand-ins for the Chrome extension APIs content.js uses.
+  (function () {
+    var mem = {};
+    window.chrome = {
+      runtime: {
+        getURL: function (p) { return '../extension/' + p; },
+        getManifest: function () { return { version: '0.3.3-test' }; },
+        lastError: undefined,
+      },
+      storage: { local: {
+        get: function (k, cb) { var o = {}; o[k] = mem[k]; setTimeout(function () { cb(o); }, 0); },
+        set: function (o, cb) { Object.assign(mem, o); if (cb) setTimeout(cb, 0); },
+      } },
+    };
+    // No network: every backend call answers with an empty JSON list.
+    window.fetch = function (url) {
+      if (String(url).indexOf('../extension/') === 0) return window.__realFetch(url);
+      return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    };
+  })();
+</script>
+<script>window.__realFetch = window.fetch;</script>
+</head><body>
+<canvas id="map"></canvas>
+<div id="label"></div>
+<script>
+  var q = new URLSearchParams(location.search);
+  var zoom = parseFloat(q.get('zoom') || '1');
+  var animate = q.get('animate') === '1';
+  var canvas = document.getElementById('map');
+  var ctx = canvas.getContext('2d');
+  var PLAYER_W = 32, PLAYER_H = 48;   // world units (fake character size)
+  var TILE = 32;                       // world units per grass tile
+
+  function draw() {
+    var W = canvas.width = innerWidth, H = canvas.height = innerHeight;
+    var cx = W / 2, cy = H / 2, t = TILE * zoom;
+    for (var x = Math.floor(-cx / t) - 1; x * t < cx + t; x++)
+      for (var y = Math.floor(-cy / t) - 1; y * t < cy + t; y++) {
+        ctx.fillStyle = (x + y) % 2 ? '#3f8f3a' : '#4fa347';
+        ctx.fillRect(cx + x * t, cy + y * t, t, t);
+      }
+    // Fake player: always at the camera centre (as in the game).
+    var pw = PLAYER_W * zoom, ph = PLAYER_H * zoom;
+    ctx.fillStyle = '#ffcc33'; ctx.fillRect(cx - pw / 2, cy - ph, pw, ph);
+    ctx.fillStyle = '#222';    ctx.fillRect(cx - pw / 4, cy - ph * 0.8, pw / 2, ph * 0.2);
+    document.getElementById('label').textContent = 'map zoom ' + zoom.toFixed(2);
+    // What injected.js would send: camera worldView + zoom.
+    window.postMessage({ source: 'pixels-companion', category: 'cameraFrame', data: {
+      scrollX: -W / 2 / zoom, scrollY: -H / 2 / zoom, worldWidth: W / zoom, worldHeight: H / zoom, zoom: zoom } }, '*');
+  }
+
+  window.setZoom = function (z) { zoom = z; draw(); };
+  setInterval(function () {
+    if (animate) zoom = 1.1 + 0.5 * Math.sin(performance.now() / 1200);
+    draw();
+  }, 100);
+  draw();
+</script>
+<script src="../extension/content.js"></script>
+</body></html>
