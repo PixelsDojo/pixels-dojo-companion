@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.3.3 — 11 December 2026 (code only, not released yet)
+
+Prepared for the Chrome Web Store. The download on the Releases page is still v0.3.2.
+
+### What's new
+
+**Pixin follows the map zoom**
+Pixin's size and his distance from your character now follow the game's map zoom, so he always looks the same next to your character. He glides smoothly while you zoom, is never shorter than 48 px (so you can still click him), and stays on screen. The speech bubble keeps the same size and text size at every zoom and stays just above his head. The zoom is only read, never changed.
+
+**New backend address**
+The companion now talks to www.pixelsdojo.xyz/api/companion instead of the old content-hq server. Every call carries the version number (?v=0.3.3).
+
+**Quieter console**
+Debug messages only show with `localStorage.pxCompanionDebug = '1'` in the game tab. Two developer test helpers were removed.
+
+**Testing**
+`extension-tests/zoom-test.html` is a fake map for checking Pixin at different zoom levels. `extension-tests/shoot.js` takes screenshots at 0.6, 1, 1.6 and 0.25 and measures them.
+
+---
 ## v0.3.2 — 9 October 2026
 
 ### What's new
