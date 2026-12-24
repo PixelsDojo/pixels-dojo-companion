@@ -12,6 +12,9 @@ The companion now reads the Pixels client library version from the game's own re
 **Royagi and Nyanko intros**
 Royagi greets players as a quirky old dojo master. Nyanko greets players as a cozy cheerleader. Fallback lines stay clear about trying again.
 
+**Quiet / Normal / Chatty**
+Players can set how talkative Pixin, Royagi, and Nyanko are. The preference stays in `chrome.storage.local` and companion requests send only the mode flag.
+
 **Store packaging**
 `npm run pack:extension` validates the MV3 manifest, syntax-checks the extension scripts, and writes `release/pixels-dojo-companion-v0.3.4.zip` with `manifest.json` at the zip root. The stale root zip is no longer kept in git.
 

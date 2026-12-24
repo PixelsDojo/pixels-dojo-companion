@@ -104,6 +104,31 @@ test('debug logging stays gated behind debug mode', () => {
     'library version log should use gated console.log');
 });
 
+test('verbosity values quiet, normal, and chatty are defined with default normal', () => {
+  assert.ok(contentJs.includes("const VERBOSITY_VALUES = ['quiet', 'normal', 'chatty']"));
+  assert.ok(contentJs.includes("let companionVerbosity = 'normal'"));
+  assert.ok(contentJs.includes("let currentVerbosity = 'normal'"));
+  assert.ok(contentJs.includes('data-verbosity="quiet"'));
+  assert.ok(contentJs.includes('data-verbosity="normal"'));
+  assert.ok(contentJs.includes('data-verbosity="chatty"'));
+  assert.ok(contentJs.includes('function normalizeVerbosity(value)'));
+});
+
+test('verbosity preference persists in chrome.storage.local', () => {
+  assert.ok(contentJs.includes("storageGetKey('companionVerbosity')"), 'verbosity should load from storage');
+  assert.ok(contentJs.includes("storageSetKey('companionVerbosity', next)"), 'verbosity should save to storage');
+  assert.ok(contentJs.includes('function loadVerbosity()'));
+  assert.ok(contentJs.includes('function saveVerbosity(v)'));
+});
+
+test('companion requests include verbosity and stay backward compatible', () => {
+  assert.ok(contentJs.includes("'&verbosity=' + encodeURIComponent(companionVerbosity)"),
+    'backendUrl should send verbosity as a query flag');
+  assert.ok(contentJs.includes('verbosity:     currentVerbosity'),
+    '/ask payload should include verbosity');
+  assert.ok(contentJs.includes("const BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion'"));
+});
+
 test('root release zip is not required in git', () => {
   const gitignore = read('.gitignore');
   assert.ok(gitignore.includes('release/'), '.gitignore should ignore release/');

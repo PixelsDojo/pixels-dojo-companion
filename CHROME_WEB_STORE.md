@@ -41,6 +41,7 @@ What it can do:
 • Read your backpack, storage, skills, taskboard, and Stacked offers so answers match your current game
 • Help with crafting maths, shopping lists, goals, and activity timers
 • Suggest coin and earnings ideas from live marketplace prices
+• Choose Quiet, Normal, or Chatty so replies match how talkative you want the companion to be
 
 The companion reads game data to answer your questions. It never plays for you, never clicks or trades on your behalf, and never asks for your wallet seed phrase.
 
@@ -63,7 +64,7 @@ Pixels Dojo Companion has one purpose: help a player understand and plan their P
 **`storage`**
 
 ```
-The extension uses chrome.storage.local to remember the player's chosen companion, intro flags, goals, timers, shopping list, profile answers, and cached taskboard / Stacked / chest snapshots. This keeps the panel useful across reloads without asking the player to re-enter the same information. No browsing history or unrelated site data is stored.
+The extension uses chrome.storage.local to remember the player's chosen companion, Quiet / Normal / Chatty verbosity, intro flags, goals, timers, shopping list, profile answers, and cached taskboard / Stacked / chest snapshots. This keeps the panel useful across reloads without asking the player to re-enter the same information. No browsing history or unrelated site data is stored.
 ```
 
 The extension does not request host permissions beyond the content-script match `*://*.pixels.xyz/*`.
@@ -80,7 +81,7 @@ Every backend call is HTTPS and includes `?v=<extension version>` so the server 
 
 | When | Endpoint | What is sent |
 |---|---|---|
-| Player asks a question | `POST /ask` | The question text; current persona (`pixin`, `goat`, or `cat`); live player context (player id, display name, energy, skills, inventory, coins, taskboard, Stacked offers, market prices already fetched, storage chest snapshots, pet flags, faction/guild/VIP flags, map position used by the panel); optional wallet address if the game exposes one; optional profile answers |
+| Player asks a question | `POST /ask` | The question text; current persona (`pixin`, `goat`, or `cat`); verbosity mode flag (`quiet`, `normal`, or `chatty`); live player context (player id, display name, energy, skills, inventory, coins, taskboard, Stacked offers, market prices already fetched, storage chest snapshots, pet flags, faction/guild/VIP flags, map position used by the panel); optional wallet address if the game exposes one; optional profile answers |
 | Land snapshot changes | `POST /api/land-report` | Land id, observed time, permissions, industry state, soil tiers |
 | Chest opened / updated | `POST /api/player-storage/chest` | Player id, chest id, item list, size, storage name, land id |
 | Chest removed | `DELETE /api/player-storage/chest` | Player id and chest id |
@@ -97,6 +98,7 @@ The extension also calls Pixels' own public game endpoints (`pixels-server.pixel
 
 **`chrome.storage.local`** (root key `pixelsCompanion`):
 - companion persona, intro flags
+- verbosity preference (`quiet` / `normal` / `chatty`); this stays on device. Companion requests send only the mode flag.
 - notes, recipes, hearth-hall state, land snapshots
 - per-player profile, profile draft, goals-related UI state, XP baselines
 - taskboard / Stacked panel caches, activity timers, plot seeds, chest caches
@@ -129,13 +131,13 @@ Last updated: 24 December 2026
 The Pixels Dojo Companion Chrome extension runs only on Pixels Online (pixels.xyz). It reads game data from the open game tab so it can answer the player's questions.
 
 What the extension sends to https://www.pixelsdojo.xyz/api/companion:
-- Questions the player types, the chosen companion (Pixin, Royagi, or Nyanko), and current game context such as player id, display name, energy, skills, inventory, taskboard orders, Stacked offers, and storage contents
+- Questions the player types, the chosen companion (Pixin, Royagi, or Nyanko), the verbosity mode flag (`quiet`, `normal`, or `chatty`), and current game context such as player id, display name, energy, skills, inventory, taskboard orders, Stacked offers, and storage contents
 - Wallet address only if the game itself exposes it; we never request a seed phrase or private key
 - Land industry snapshots, chest contents, profile answers, goals, timers, shopping-list items, and preference flags
 - Aggregated marketplace listing prices (listing id, price, quantity, purchased quantity, created time). Seller owner id and username are not sent
 
 What stays on the player's device:
-- chrome.storage.local remembers companion choice, intro flags, profile, timers, and cached panel data
+- chrome.storage.local remembers companion choice, Quiet / Normal / Chatty verbosity, intro flags, profile, timers, and cached panel data. Verbosity stays on device; requests send only the mode flag
 - localStorage on the Pixels tab may store a random local player id and an optional debug flag
 
 We use this data only to provide companion answers and the player's own notebook features. We do not sell it, use it for advertising, or collect data from other websites. The extension never automates play and never signs wallet transactions.

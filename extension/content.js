@@ -35,8 +35,14 @@
   // Every backend call carries ?v=<extension version>, so the server logs show
   // which versions are still in use.
   const EXT_VERSION = chrome.runtime.getManifest().version;
+  const VERBOSITY_VALUES = ['quiet', 'normal', 'chatty'];
+  let companionVerbosity = 'normal';
+  function normalizeVerbosity(value) {
+    return VERBOSITY_VALUES.includes(value) ? value : 'normal';
+  }
   function backendUrl(path) {
-    return BACKEND_URL + path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + EXT_VERSION;
+    return BACKEND_URL + path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + EXT_VERSION
+      + '&verbosity=' + encodeURIComponent(companionVerbosity);
   }
 
   // ---------------------------------------------------------------------------
@@ -492,6 +498,7 @@
     let spriteCentreX = null;
     let spriteHeadY   = null;
     let currentPersona = 'pixin';   // overwritten by saved preference in init()
+    let currentVerbosity = 'normal'; // overwritten by saved preference in init()
     let isOpen = false;
     let isBusy = false;
     let msgCounter = 0;
@@ -559,6 +566,50 @@
     function savePersona(p) {
       storageSetKey('companionPersona', p).catch(err =>
         console.warn(TAG, 'save persona failed:', err));
+    }
+
+    function loadVerbosity() {
+      return storageGetKey('companionVerbosity').then(v => normalizeVerbosity(v));
+    }
+
+    function saveVerbosity(v) {
+      const next = normalizeVerbosity(v);
+      currentVerbosity = next;
+      companionVerbosity = next;
+      storageSetKey('companionVerbosity', next).catch(err =>
+        console.warn(TAG, 'save verbosity failed:', err));
+    }
+
+    function introLine(persona) {
+      if (currentVerbosity === 'quiet') {
+        if (persona === 'goat') return "I am Royagi. Ask your question. I will keep every number clear.";
+        if (persona === 'cat') return "I'm Nyanko. Ask me anything. I'll keep every number clear.";
+        return "Hi, I'm Pixin. Ask me about quests, coins, or crafting.";
+      }
+      if (currentVerbosity === 'chatty') {
+        if (persona === 'goat') return "Ah, little sprout — welcome to the dojo. I am Royagi. Sit. Breathe. A good question is like a ripe crop: pick it clean. Ask the deep strategy, young farmer, and every number stays clear. What shall we tend first?";
+        if (persona === 'cat') return "Meow~ I'm Nyanko! You showed up and put in the work — that's already a win. I'll cheer you on, celebrate the small harvests, and keep every number crystal clear. What are we working on together?";
+        return "Hi, I'm Pixin! I'd love to teach you how to play Pixels and figure out what's going on in the wide world of Terra Villa. Ask me about anything — quests, coins, crafting, you name it! If you want advanced gameplay advice and strategy on how to maximize your earnings, why not chat to my friends Royagi or Nyanko? I'll keep the facts sharp and the chat friendly.";
+      }
+      if (persona === 'goat') return "Ah, little sprout — welcome to the dojo. I am Royagi. Sit. Breathe. The harvest waits for no one, and neither does a good question. Ask me the deep strategy, young farmer, and I will keep every number clear. What shall we tend first?";
+      if (persona === 'cat') return "Meow~ I'm Nyanko! Look at you, already showing up and putting in the work — that matters. I'm here to cheer you on, celebrate the small wins, and help with strategy and tips. Every number stays crystal clear. What are we working on together?";
+      return "Hi, I'm Pixin! I'd love to teach you how to play Pixels and figure out what's going on in the wide world of Terra Villa. Ask me about anything — quests, coins, crafting, you name it! If you want advanced gameplay advice and strategy on how to maximize your earnings, why not chat to my friends Royagi or Nyanko?";
+    }
+
+    function timeoutLine(persona, personaName) {
+      if (currentVerbosity === 'quiet') return 'Took too long — please try again.';
+      if (persona === 'goat') return 'This old sensei took too long to answer, little sprout — please try again.';
+      if (persona === 'cat') return 'Nyanko took too long to respond — please try again. You did great asking!';
+      if (currentVerbosity === 'chatty') return `${personaName} took too long — that answer wandered off the farm. Please try again.`;
+      return `${personaName} took too long to respond — please try again.`;
+    }
+
+    function failLine(persona) {
+      if (currentVerbosity === 'quiet') return 'Something went wrong — please try again.';
+      if (persona === 'goat') return 'The path clouded over, small grasshopper — please try again.';
+      if (persona === 'cat') return 'Oops, that one slipped — please try again! You are doing wonderfully.';
+      if (currentVerbosity === 'chatty') return 'Something went wrong — please try again. The pixels will still be here.';
+      return 'Something went wrong — try again!';
     }
 
     // ---- Accent colour — change this one constant to re-skin the toggle button.
@@ -713,6 +764,39 @@
           line-height: 1;
         }
         .px-hdr-btn:hover { background: #f0e6d4; }
+        #px-verbosity-row {
+          display: flex;
+          align-items: center;
+          gap: 3px;
+          margin: 0 0 5px;
+        }
+        .px-verb-label {
+          color: #fffaf2;
+          font-size: 6px;
+          text-shadow: 1px 1px 0 #222;
+          margin-right: 2px;
+        }
+        .px-verb-tab {
+          background: #fffaf2;
+          border: 2px solid #222;
+          border-radius: 6px;
+          color: #222;
+          font-family: inherit;
+          font-size: 6px;
+          cursor: pointer;
+          padding: 2px 4px;
+          white-space: nowrap;
+          box-shadow: 1px 1px 0 #222;
+          line-height: 1;
+        }
+        .px-verb-tab:hover { background: #f0e6d4; }
+        .px-verb-tab-active {
+          background: rgba(98,42,255,0.1);
+          border-color: rgba(98,42,255,0.9);
+          box-shadow: 1px 1px 0 rgba(98,42,255,0.6);
+          text-decoration: underline;
+          text-underline-offset: 2px;
+        }
         #px-dismiss-all-btn:hover { background: #ffe0e0; border-color: #c44; box-shadow: 2px 2px 0 #c44; }
         #px-close-btn:hover { background: #f0e6d4; }
         #px-premium-btn {
@@ -1440,6 +1524,12 @@
             <button class="px-hdr-btn" id="px-dismiss-all-btn">Dismiss</button>
           </div>
         </div>
+        <div id="px-verbosity-row" title="How talkative your companion is">
+          <span class="px-verb-label">Talk</span>
+          <button class="px-verb-tab${currentVerbosity === 'quiet' ? ' px-verb-tab-active' : ''}" data-verbosity="quiet">Quiet</button>
+          <button class="px-verb-tab${currentVerbosity === 'normal' ? ' px-verb-tab-active' : ''}" data-verbosity="normal">Normal</button>
+          <button class="px-verb-tab${currentVerbosity === 'chatty' ? ' px-verb-tab-active' : ''}" data-verbosity="chatty">Chatty</button>
+        </div>
         <div id="px-messages">
           <div class="px-empty">Ask me anything about Pixels!</div>
         </div>
@@ -1630,6 +1720,12 @@
         switchPersona(btn.dataset.persona);
       });
 
+      panel.querySelector('#px-verbosity-row').addEventListener('click', e => {
+        const btn = e.target.closest('.px-verb-tab');
+        if (!btn) return;
+        setVerbosity(btn.dataset.verbosity);
+      });
+
       // Keyboard containment — stop ALL key events from bubbling to Phaser's
       // global document/window listeners (which intercept typing mid-sentence).
       const inputEl = panel.querySelector('#px-input');
@@ -1667,7 +1763,7 @@
         storageSetKey('hasSeenIntro', true).catch(() => {});
         const _pid0 = latestPlayerContext?.playerId;
         if (_pid0) nbFetch('/api/player-prefs', { method: 'POST', body: JSON.stringify({ playerId: _pid0, key: 'hasSeenIntro', value: true }) }).catch(() => {});
-        appendMessage('pixin', "Hi, I'm Pixin! I'd love to teach you how to play Pixels and figure out what's going on in the wide world of Terra Villa. Ask me about anything — quests, coins, crafting, you name it! If you want advanced gameplay advice and strategy on how to maximize your earnings, why not chat to my friends Royagi or Nyanko?");
+        appendMessage('pixin', introLine('pixin'));
         setTimeout(_afterGreeting, 400);
         return;
       }
@@ -1677,7 +1773,7 @@
         storageSetKey('hasSeenRoyagiIntro', true).catch(() => {});
         const _pid1 = latestPlayerContext?.playerId;
         if (_pid1) nbFetch('/api/player-prefs', { method: 'POST', body: JSON.stringify({ playerId: _pid1, key: 'hasSeenRoyagiIntro', value: true }) }).catch(() => {});
-        appendMessage('goat', "Ah, little sprout — welcome to the dojo. I am Royagi. Sit. Breathe. The harvest waits for no one, and neither does a good question. Ask me the deep strategy, young farmer, and I will keep every number clear. What shall we tend first?");
+        appendMessage('goat', introLine('goat'));
         setTimeout(_afterGreeting, 400);
         return;
       }
@@ -1687,7 +1783,7 @@
         storageSetKey('hasSeenNyankoIntro', true).catch(() => {});
         const _pid2 = latestPlayerContext?.playerId;
         if (_pid2) nbFetch('/api/player-prefs', { method: 'POST', body: JSON.stringify({ playerId: _pid2, key: 'hasSeenNyankoIntro', value: true }) }).catch(() => {});
-        appendMessage('cat', "Meow~ I'm Nyanko! Look at you, already showing up and putting in the work — that matters. I'm here to cheer you on, celebrate the small wins, and help with strategy and tips. Every number stays crystal clear. What are we working on together?");
+        appendMessage('cat', introLine('cat'));
         setTimeout(_afterGreeting, 400);
         return;
       }
@@ -1790,6 +1886,15 @@
       // Switching to a different persona while the panel is open immediately
       // triggers that persona's intro (or a casual greeting if already seen).
       if (isOpen && p !== prev) maybeShowGreeting();
+    }
+
+    function setVerbosity(v) {
+      const next = normalizeVerbosity(v);
+      if (next === currentVerbosity) return;
+      saveVerbosity(next);
+      document.querySelectorAll('.px-verb-tab').forEach(btn => {
+        btn.classList.toggle('px-verb-tab-active', btn.dataset.verbosity === next);
+      });
     }
 
     // ---- Floating sprite positioning -----------------------------------------
@@ -2072,10 +2177,12 @@
           signal:  controller.signal,
           body:    JSON.stringify({
             question,
+            verbosity:     currentVerbosity,
             context: {
               player:        Object.assign({}, ctx, hearthHallSeasonStart ? { hearthHallSeasonStart } : {}),
               walletAddress: ctx.walletAddress ?? null,
               persona:       currentPersona,
+              verbosity:     currentVerbosity,
               profile:       playerProfile ?? undefined,
             },
           }),
@@ -2090,19 +2197,9 @@
         if (_sendUserStopped) return; // stop path handled in finally
         console.warn(TAG, '/ask fetch failed:', err);
         if (err.name === 'AbortError') {
-          const timeoutMsg = currentPersona === 'goat'
-            ? 'This old sensei took too long to answer, little sprout — please try again.'
-            : currentPersona === 'cat'
-              ? 'Nyanko took too long to respond — please try again. You did great asking!'
-              : `${personaName} took too long to respond — please try again.`;
-          updateMessage(_loadingMsgId, timeoutMsg);
+          updateMessage(_loadingMsgId, timeoutLine(currentPersona, personaName));
         } else {
-          const failMsg = currentPersona === 'goat'
-            ? 'The path clouded over, small grasshopper — please try again.'
-            : currentPersona === 'cat'
-              ? 'Oops, that one slipped — please try again! You are doing wonderfully.'
-              : 'Something went wrong — try again!';
-          updateMessage(_loadingMsgId, failMsg);
+          updateMessage(_loadingMsgId, failLine(currentPersona));
         }
       } finally {
         clearTimeout(timeoutId);
@@ -2662,6 +2759,9 @@
       // 2. Load saved persona so buildDOM() renders the right sprite from first paint.
       const saved = await loadPersona();
       if (saved) currentPersona = saved;
+      const savedVerbosity = await loadVerbosity();
+      currentVerbosity = savedVerbosity;
+      companionVerbosity = savedVerbosity;
 
       // 3. Inject CSS then build DOM (order matters — styles before elements).
       injectStyles(urls);
