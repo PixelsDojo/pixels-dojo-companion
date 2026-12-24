@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.3.4 — 24 December 2026
+
+Prepared for Chrome Web Store upload.
+
+### What's new
+
+**Live game library version**
+The companion now reads the Pixels client library version from the game's own requests, with a safe fallback if that request has not been seen yet. Debug logs for the chosen version stay behind `localStorage.pxCompanionDebug = '1'`.
+
+**Royagi and Nyanko intros**
+Royagi greets players as a quirky old dojo master. Nyanko greets players as a cozy cheerleader. Fallback lines stay clear about trying again.
+
+**Quiet / Normal / Chatty**
+Players can set how talkative Pixin, Royagi, and Nyanko are. The preference stays in `chrome.storage.local` and companion requests send only the mode flag.
+
+**Store packaging**
+`npm run pack:extension` validates the MV3 manifest, syntax-checks the extension scripts, and writes `release/pixels-dojo-companion-v0.3.4.zip` with `manifest.json` at the zip root. The stale root zip is no longer kept in git.
+
+---
 ## v0.3.3 — 11 December 2026 (code only, not released yet)
 
 Prepared for the Chrome Web Store. The download on the Releases page is still v0.3.2.
