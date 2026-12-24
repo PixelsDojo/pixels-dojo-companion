@@ -12,7 +12,8 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "seed": "ts-node src/db/seed.ts",
-    "test": "ts-node tests/catalogPage.test.ts"
+    "pack:extension": "node scripts/pack-extension.js",
+    "test": "ts-node --transpile-only tests/catalogPage.test.ts && ts-node --transpile-only tests/coinStrategyFilters.test.ts && ts-node --transpile-only tests/marketDemand.test.ts && node tests/extension-smoke.test.js"
   },
   "dependencies": {
     "better-sqlite3": "^11.1.2",

@@ -1460,8 +1460,8 @@
           <button id="px-premium-modal-close" title="Close">×</button>
           <h3>★ Premium Companions</h3>
           <p>Royagi and Nyanko are advanced AI companions built for players who want deeper strategy and personalized advice.</p>
-          <p><strong>Royagi</strong> — the ancient dojo master. Expert-level farming, crafting, and progression strategy with wit to match.</p>
-          <p><strong>Nyanko</strong> — your warm cat advisor. Encouraging, thorough, and always rooting for your success.</p>
+          <p><strong>Royagi</strong> — a wise, quirky old dojo master. Deep strategy with a funny sensei cadence; every number stays crystal clear.</p>
+          <p><strong>Nyanko</strong> — a cozy, enthusiastic cheerleader. Notices effort, celebrates small wins, and keeps every price and quantity easy to scan.</p>
           <span class="px-premium-soon">Coming soon — pricing TBD</span>
         </div>
       `;
@@ -1677,7 +1677,7 @@
         storageSetKey('hasSeenRoyagiIntro', true).catch(() => {});
         const _pid1 = latestPlayerContext?.playerId;
         if (_pid1) nbFetch('/api/player-prefs', { method: 'POST', body: JSON.stringify({ playerId: _pid1, key: 'hasSeenRoyagiIntro', value: true }) }).catch(() => {});
-        appendMessage('goat', "Ah, a fresh sprout seeking wisdom! I am Royagi, the old goat of this dojo — I've weathered more harvests than you've got hay bales. Ask me for the deep strategy on maximizing your Pixels, and I'll try not to buck any trends... too hard. What'll it be?");
+        appendMessage('goat', "Ah, little sprout — welcome to the dojo. I am Royagi. Sit. Breathe. The harvest waits for no one, and neither does a good question. Ask me the deep strategy, young farmer, and I will keep every number clear. What shall we tend first?");
         setTimeout(_afterGreeting, 400);
         return;
       }
@@ -1687,7 +1687,7 @@
         storageSetKey('hasSeenNyankoIntro', true).catch(() => {});
         const _pid2 = latestPlayerContext?.playerId;
         if (_pid2) nbFetch('/api/player-prefs', { method: 'POST', body: JSON.stringify({ playerId: _pid2, key: 'hasSeenNyankoIntro', value: true }) }).catch(() => {});
-        appendMessage('cat', "Meow~ I'm Nyanko! You're clearly already doing great things around here. I'm here to help with strategy, tips, and a bit of encouragement along the way. What are we working on?");
+        appendMessage('cat', "Meow~ I'm Nyanko! Look at you, already showing up and putting in the work — that matters. I'm here to cheer you on, celebrate the small wins, and help with strategy and tips. Every number stays crystal clear. What are we working on together?");
         setTimeout(_afterGreeting, 400);
         return;
       }
@@ -2090,9 +2090,19 @@
         if (_sendUserStopped) return; // stop path handled in finally
         console.warn(TAG, '/ask fetch failed:', err);
         if (err.name === 'AbortError') {
-          updateMessage(_loadingMsgId, `${personaName} took too long to respond — please try again.`);
+          const timeoutMsg = currentPersona === 'goat'
+            ? 'This old sensei took too long to answer, little sprout — please try again.'
+            : currentPersona === 'cat'
+              ? 'Nyanko took too long to respond — please try again. You did great asking!'
+              : `${personaName} took too long to respond — please try again.`;
+          updateMessage(_loadingMsgId, timeoutMsg);
         } else {
-          updateMessage(_loadingMsgId, 'Something went wrong — try again!');
+          const failMsg = currentPersona === 'goat'
+            ? 'The path clouded over, small grasshopper — please try again.'
+            : currentPersona === 'cat'
+              ? 'Oops, that one slipped — please try again! You are doing wonderfully.'
+              : 'Something went wrong — try again!';
+          updateMessage(_loadingMsgId, failMsg);
         }
       } finally {
         clearTimeout(timeoutId);

@@ -16,3 +16,7 @@ data/*.db-shm
 .DS_Store
 *.swp
 *.swo
+
+# Chrome Web Store / release zips — build with npm run pack:extension
+release/
+pixels-dojo-companion.zip

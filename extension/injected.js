@@ -50,9 +50,44 @@
   const _BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion';
   // Extension version, sent as ?v= on every backend call so the server logs show
   // which versions are still in use. Must match manifest.json "version".
-  const _EXT_VERSION = '0.3.3';
+  const _EXT_VERSION = '0.3.4';
   function _backend(path) {
     return _BACKEND_URL + path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + _EXT_VERSION;
+  }
+
+  // Game library version. The live /v1/game/library endpoint rejects requests
+  // that omit `ver` (HTTP 400), so we read the version the game client itself
+  // uses and keep a last-known fallback if that request has not been seen yet.
+  const _LIB_VER_FALLBACK = '10.5';
+  let _discoveredLibVer = null;
+
+  function _normalizeLibVer(raw) {
+    if (raw == null) return null;
+    const s = String(raw).trim();
+    return /^\d+(\.\d+)*$/.test(s) ? s : null;
+  }
+
+  function _noteLibraryUrl(url) {
+    try {
+      const s = String(url || '');
+      if (s.indexOf('/game/library') === -1) return;
+      const m = s.match(/[?&]ver=([^&]+)/);
+      const ver = m ? _normalizeLibVer(decodeURIComponent(m[1])) : null;
+      if (ver) _discoveredLibVer = ver;
+    } catch (_) {}
+  }
+
+  function _resolveGameLibraryVersion() {
+    if (_discoveredLibVer) return _discoveredLibVer;
+    try {
+      const entries = window.performance && typeof performance.getEntriesByType === 'function'
+        ? performance.getEntriesByType('resource') : [];
+      for (let i = 0; i < entries.length; i++) {
+        _noteLibraryUrl(entries[i] && entries[i].name);
+        if (_discoveredLibVer) return _discoveredLibVer;
+      }
+    } catch (_) {}
+    return _LIB_VER_FALLBACK;
   }
 
   function _recordAuthToken(auth, url) {
@@ -81,6 +116,7 @@
     window.fetch = function(resource, options) {
       const _urlStr = typeof resource === 'string' ? resource
                     : (resource instanceof Request ? resource.url : String(resource));
+      try { _noteLibraryUrl(_urlStr); } catch (_) {}
       try {
         const h = options?.headers;
         if (h) {
@@ -108,6 +144,7 @@
 
     XMLHttpRequest.prototype.open = function(method, url) {
       this._companionUrl = url;
+      try { _noteLibraryUrl(url); } catch (_) {}
       return _origOpen.apply(this, arguments);
     };
 
@@ -1670,8 +1707,11 @@
         return _libItems;
       }
 
-      const libUrl  = `https://pixels-server.pixels.xyz/v1/game/library?tenant=pixels&ver=10.5&v=${now}`;
+      const libVer  = _resolveGameLibraryVersion();
+      const libUrl  = `https://pixels-server.pixels.xyz/v1/game/library?tenant=pixels&ver=${encodeURIComponent(libVer)}&v=${now}`;
       const nameUrl = `https://pixels-server.pixels.xyz/v1/i18n/game/en?tenant=pixels`;
+      console.log(TAG, '[market] _fetchLibItems: library ver', libVer,
+        _discoveredLibVer ? '(from game)' : '(fallback)');
 
       const fetches = [];
       if (!libCacheHit)  fetches.push({ key: 'lib',  url: libUrl });
