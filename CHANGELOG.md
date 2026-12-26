@@ -19,6 +19,15 @@ The Storage window opens beside or over the companion chat instead of the middle
 **Find an item in your chests**
 Click an item in Storage to list every chest that holds it, with chest name, land, and quantity. Matching chests on your current land get a pulsing on-screen marker so you can walk straight to them. Click the item again, or Clear highlight, to turn it off.
 
+**Companion matches your avatar size**
+Pixin, Royagi, and Nyanko now scale with the live camera zoom and canvas size so they stand at about the same height as your Pixels avatar.
+
+**Laptop Storage and Tasks stay on the chat**
+On laptop and medium screens, Storage and Tasks overlay the chat panel. Side-by-side Storage is only used on wide desktops (1500 px and up) when there is room on the right margin.
+
+**Clearer companion type**
+Header tabs, chat, Storage, and Tasks share one type scale: 11 px meta, 12 px buttons, 13 px body, 14 px titles, with 28 px tap targets.
+
 ---
 ## v0.3.4 — 24 December 2026
 

@@ -9,6 +9,8 @@
 
   const HUD_TOP_SAFE = 72;
   const EDGE = 8;
+  const WIDE_DOCK_MIN_WIDTH = 1500;
+  const CENTER_SAFE_RATIO = 0.58;
 
   function itemQtyInChest(chest, itemId) {
     if (!chest || !itemId) return 0;
@@ -92,8 +94,9 @@
   }
 
   /**
-   * Place the storage window beside the chat panel, or overlay it when there
-   * is no room. Never centers it on the game viewport.
+   * Place Storage on the chat panel footprint by default so it never covers
+   * the center avatar. Side-by-side docking is allowed only on wide desktops
+   * (>= 1500px) and only into the right margin, never left toward the player.
    *
    * panelRect / viewport use CSS pixels: {left, top, width, height} and
    * {width, height}. Returns {left, top, width, height, mode}.
@@ -102,38 +105,43 @@
     const hud = (opts && opts.hudTopSafe) || HUD_TOP_SAFE;
     const vw = viewport && viewport.width ? viewport.width : 1280;
     const vh = viewport && viewport.height ? viewport.height : 720;
-    const width = Math.min(340, Math.max(260, Math.round(vw * 0.34)));
-    const height = Math.min(420, Math.max(220, vh - hud - 24));
+    const wideMin = (opts && opts.wideDockMinWidth) || WIDE_DOCK_MIN_WIDTH;
 
     const panel = panelRect && panelRect.width
       ? panelRect
-      : { left: vw - 328, top: vh - 360, width: 312, height: 240 };
+      : { left: Math.max(EDGE, vw - 396), top: Math.max(hud, vh - 360), width: 380, height: 280 };
 
-    const spaceLeft = panel.left - EDGE;
-    const spaceRight = vw - (panel.left + panel.width) - EDGE;
+    const overlayWidth = panel.width;
+    const overlayHeight = Math.max(panel.height, Math.min(420, vh - hud - EDGE));
     let mode = 'overlay';
     let left = panel.left;
     let top = panel.top;
+    let width = overlayWidth;
+    let height = overlayHeight;
 
-    if (spaceLeft >= width + 6) {
-      mode = 'beside-left';
-      left = panel.left - width - 6;
-    } else if (spaceRight >= width + 6) {
-      mode = 'beside-right';
-      left = panel.left + panel.width + 6;
-    } else {
-      mode = 'overlay';
-      left = panel.left;
-      top = panel.top;
+    if (vw >= wideMin) {
+      const sideWidth = Math.min(360, Math.max(300, Math.round(vw * 0.2)));
+      const sideLeft = panel.left + panel.width + 6;
+      const spaceRight = vw - sideLeft - EDGE;
+      const staysOffCenter = sideLeft >= vw * CENTER_SAFE_RATIO;
+      if (spaceRight >= sideWidth && staysOffCenter) {
+        mode = 'beside-right';
+        left = sideLeft;
+        width = sideWidth;
+        height = Math.min(420, Math.max(panel.height, vh - hud - 24));
+        top = panel.top;
+      }
     }
 
     left = Math.max(EDGE, Math.min(vw - width - EDGE, left));
-    top = Math.max(hud, Math.min(vh - height - EDGE, top));
+    top = Math.max(hud, Math.min(vh - Math.min(height, vh - hud - EDGE) - EDGE, top));
+    height = Math.min(height, vh - top - EDGE);
     return { left, top, width, height, mode };
   }
 
   return {
     HUD_TOP_SAFE,
+    WIDE_DOCK_MIN_WIDTH,
     itemQtyInChest,
     findChestsWithItem,
     readWorldPos,

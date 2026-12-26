@@ -475,7 +475,7 @@
     // zoom / BASE_ZOOM, so he keeps the same size and distance compared with the
     // player's character. The speech bubble never scales.
     const BASE_ZOOM       = 1;      // the game's normal zoom
-    const MIN_SIZE_FACTOR = 0.375;  // never smaller than 48 px tall (stays clickable)
+    const MIN_SIZE_FACTOR = 0.375;  // kept for distance fallback only
     const MAX_FACTOR      = 4;
     let zoomFactor        = 1;      // smoothed factor used for drawing
     let zoomLastTick      = 0;
@@ -507,8 +507,18 @@
       return zoomFactor;
     }
 
-    // Distance factor = the real zoom factor; size factor has a floor.
+    // Distance factor = the real zoom factor; size now comes from companionSpriteMetrics.
     function sizeFactor() { return Math.max(MIN_SIZE_FACTOR, zoomFactor); }
+
+    function spriteMetrics(cam) {
+      const canvas = document.querySelector('canvas');
+      const rect = canvas ? canvas.getBoundingClientRect() : null;
+      if (window.PxCompanionLayout && typeof window.PxCompanionLayout.companionSpriteMetrics === 'function') {
+        return window.PxCompanionLayout.companionSpriteMetrics(cam, rect);
+      }
+      const ks = sizeFactor();
+      return { visW: 96 * ks, visH: 128 * ks, scale: 2 * ks, offsetX: 80 * ks, offsetY: 16 * ks, cssPerWorld: ks };
+    }
 
     // Where Pixin was drawn this frame (screen px), shared with the panel so the
     // bubble always follows his head.
@@ -690,8 +700,8 @@
           height: 64px;
           background-repeat: no-repeat;
           image-rendering: pixelated;
-          /* --px-s = 2 × map-zoom factor, set every frame by updateFloatSprite() */
-          transform: scale(var(--px-s, 2));
+          /* --px-s matches a Pixels avatar using camera zoom + canvas CSS scale */
+          transform: scale(var(--px-s, 0.75));
           transform-origin: bottom center;
           z-index: 99997;
           cursor: pointer;
@@ -708,7 +718,15 @@
         /* ── Panel — transparent container, positioned above sprite by JS ── */
         #px-companion-panel {
           position: fixed;
-          width: min(312px, 86vw);
+          width: min(380px, 92vw);
+          --px-font-meta: 11px;
+          --px-font-ui: 12px;
+          --px-font-body: 13px;
+          --px-font-title: 14px;
+          --px-radius: 8px;
+          --px-surface: #fffaf2;
+          --px-ink: #222;
+          --px-accent: #622aff;
           z-index: 99998;
           display: none;
           flex-direction: column;
@@ -717,7 +735,7 @@
           bottom: 200px;
           left: 50%;
           transform: translateX(-50%);
-          max-height: min(280px, calc(100vh - 168px)); /* fallback; JS overrides per-frame */
+          max-height: min(340px, calc(100vh - 168px)); /* fallback; JS overrides per-frame */
           overflow: hidden; /* enforce max-height so #px-messages can scroll */
         }
         #px-companion-panel.px-visible { display: flex; }
@@ -727,8 +745,9 @@
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 3px;
-          margin-bottom: 3px;
+          gap: 6px;
+          margin-bottom: 6px;
+          flex-wrap: wrap;
         }
 
         /* ── Persona text tabs ──────────────────────────────────────────── */
@@ -743,13 +762,14 @@
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 6px;
+          font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 2px 4px;
+          padding: 6px 8px;
+          min-height: 28px;
           white-space: nowrap;
           box-shadow: 1px 1px 0 #222;
           transition: background 0.12s;
-          line-height: 1;
+          line-height: 1.1;
         }
         .px-persona-tab:hover { background: #f0e6d4; }
         .px-persona-tab-active {
@@ -772,13 +792,14 @@
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 6px;
+          font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 2px 4px;
+          padding: 6px 8px;
+          min-height: 28px;
           white-space: nowrap;
           box-shadow: 1px 1px 0 #222;
           transition: background 0.12s;
-          line-height: 1;
+          line-height: 1.1;
         }
         .px-hdr-btn:hover { background: #f0e6d4; }
         #px-verbosity-row {
@@ -789,7 +810,7 @@
         }
         .px-verb-label {
           color: #fffaf2;
-          font-size: 6px;
+          font-size: var(--px-font-meta);
           text-shadow: 1px 1px 0 #222;
           margin-right: 2px;
         }
@@ -799,12 +820,13 @@
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 6px;
+          font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 2px 4px;
+          padding: 6px 8px;
+          min-height: 28px;
           white-space: nowrap;
           box-shadow: 1px 1px 0 #222;
-          line-height: 1;
+          line-height: 1.1;
         }
         .px-verb-tab:hover { background: #f0e6d4; }
         .px-verb-tab-active {
@@ -892,7 +914,7 @@
           gap: 4px;
           flex: 1 1 auto;
           min-height: 0;
-          max-height: 156px;
+          max-height: 188px;
           overflow-y: scroll !important;
           padding: 2px 6px 6px 2px;
         }
@@ -923,13 +945,13 @@
           color: rgba(0,0,0,0.4);
           border: 2px solid #ccc;
           border-radius: 10px;
-          padding: 6px 8px;
-          font-size: 9px;
+          padding: 8px 10px;
+          font-size: var(--px-font-body);
           text-align: center;
           font-style: italic;
           line-height: 1.45;
           align-self: flex-start;
-          max-width: min(300px, calc(86vw - 12px));
+          max-width: min(360px, calc(92vw - 12px));
         }
 
         /* ── Speech bubble ──────────────────────────────────────────────── */
@@ -938,11 +960,11 @@
           color: #111;
           border: 2px solid #222;
           border-radius: 10px;
-          padding: 6px 8px;
-          max-width: min(300px, calc(86vw - 12px));
+          padding: 8px 10px;
+          max-width: min(360px, calc(92vw - 12px));
           word-wrap: break-word;
           white-space: pre-line;
-          font-size: 9px;
+          font-size: var(--px-font-body);
           line-height: 1.45;
           font-weight: 400;
           position: relative;
@@ -1003,8 +1025,9 @@
           border-radius: 8px;
           color: #222;
           font-family: inherit;
-          font-size: 9px;
-          padding: 4px 6px;
+          font-size: var(--px-font-body);
+          padding: 7px 8px;
+          min-height: 32px;
           outline: none;
           box-sizing: border-box;
           box-shadow: 2px 2px 0 #222;
@@ -1016,8 +1039,8 @@
         #px-input:disabled { opacity: 0.5; }
         #px-input::placeholder { color: rgba(0,0,0,0.3); }
         #px-send {
-          width: 26px;
-          height: 26px;
+          width: 32px;
+          height: 32px;
           flex-shrink: 0;
           background: #fffaf2;
           border: 2px solid #222;
@@ -1038,7 +1061,7 @@
         }
         #px-send:disabled { opacity: 0.25; cursor: default; }
         #px-pin-btn {
-          width: 26px; height: 26px; flex-shrink: 0;
+          width: 32px; height: 32px; flex-shrink: 0;
           background: #fffaf2; border: 2px solid #222; border-radius: 8px;
           color: #222; font-size: 14px; cursor: pointer;
           display: flex; align-items: center; justify-content: center;
@@ -1048,25 +1071,34 @@
         #px-taskboard-drawer {
           display: none;
           flex-direction: column;
-          gap: 3px;
-          margin: 0 0 4px;
-          max-height: 118px;
+          gap: 6px;
+          position: absolute;
+          inset: 0;
+          z-index: 3;
           overflow-y: auto;
-          background: #fffaf2;
+          background: var(--px-surface);
           border: 2px solid #222;
-          border-radius: 8px;
-          padding: 4px 5px;
-          box-shadow: 2px 2px 0 #222;
+          border-radius: 10px;
+          padding: 8px;
+          box-shadow: 3px 3px 0 #222;
         }
         #px-taskboard-drawer.px-tb-open { display: flex; }
+        #px-taskboard-drawer .px-tb-head {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
         #px-taskboard-drawer .px-tb-title {
-          font-size: 7px;
+          font-size: var(--px-font-title);
           color: #222;
-          margin: 0 0 2px;
+          margin: 0;
+        }
+        #px-taskboard-drawer .px-tb-back {
+          background: #fffaf2; border: 2px solid #222; border-radius: 6px;
+          font-family: inherit; font-size: var(--px-font-ui); cursor: pointer;
+          min-height: 28px; padding: 4px 8px;
         }
         #px-taskboard-drawer .px-tb-empty,
         #px-taskboard-drawer .px-tb-hint {
-          font-size: 7px;
+          font-size: var(--px-font-meta);
           color: #555;
           line-height: 1.4;
         }
@@ -1074,16 +1106,17 @@
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 4px;
+          gap: 6px;
           width: 100%;
           background: #fff;
           border: 1.5px solid #222;
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 7px;
+          font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 3px 5px;
+          padding: 7px 8px;
+          min-height: 28px;
           text-align: left;
         }
         .px-tb-item:hover { background: #f0e6d4; }
@@ -1096,13 +1129,13 @@
         .px-choice-btn {
           background: rgba(98,42,255,0.1); border: 1.5px solid rgba(98,42,255,0.6);
           border-radius: 6px; color: rgba(98,42,255,0.95); font-family: inherit;
-          font-size: 9px; cursor: pointer; padding: 4px 8px; white-space: nowrap;
+          font-size: var(--px-font-ui); cursor: pointer; padding: 6px 8px; min-height: 28px; white-space: nowrap;
           box-shadow: 1px 1px 0 rgba(98,42,255,0.3); transition: background 0.1s;
         }
         .px-choice-btn:hover { background: rgba(98,42,255,0.22); }
         .px-profile-input {
           flex: 1; background: #fffaf2; border: 1.5px solid #888; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 9px; padding: 4px 6px;
+          color: #222; font-family: inherit; font-size: var(--px-font-body); padding: 6px 8px;
           outline: none; box-sizing: border-box; min-width: 0;
         }
         .px-profile-input:focus { border-color: rgba(98,42,255,0.8); }
@@ -1388,7 +1421,7 @@
         #px-float-sprite.px-sprite-goat-trans-left {
           background-image: url('${urls.royagiTrans}');
           background-size: 48px 64px;
-          transform: scale(calc(var(--px-s, 2) * -1), var(--px-s, 2));
+          transform: scale(calc(var(--px-s, 0.75) * -1), var(--px-s, 0.75));
           transform-origin: bottom center;
         }
         /* Royagi walk — 10 frames, 480×64, 250ms/frame */
@@ -1424,22 +1457,26 @@
         #px-storage-modal.px-modal-visible { display: block; }
         #px-storage-modal-box {
           background: #fffaf2; border: 2px solid #222; border-radius: 12px;
-          box-shadow: 4px 4px 0 #222; width: min(340px, 86vw);
+          box-shadow: 4px 4px 0 #222; width: min(380px, 92vw);
           max-height: min(420px, calc(100vh - 96px)); display: flex; flex-direction: column;
           font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
-          font-size: 9px; overflow: hidden;
+          font-size: 13px; overflow: hidden;
           position: fixed; pointer-events: auto;
+          --px-font-meta: 11px;
+          --px-font-ui: 12px;
+          --px-font-body: 13px;
+          --px-font-title: 14px;
         }
         #px-storage-modal-header {
           display: flex; align-items: center; gap: 6px;
           padding: 10px 12px 8px; border-bottom: 2px solid #222; flex-shrink: 0;
           flex-wrap: wrap;
         }
-        #px-storage-modal-title { font-size: 10px; }
+        #px-storage-modal-title { font-size: var(--px-font-title); }
         .px-storage-mode-btn {
           background: #fffaf2; border: 2px solid #222; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 7px; cursor: pointer;
-          padding: 3px 8px; box-shadow: 2px 2px 0 #222; line-height: 1;
+          color: #222; font-family: inherit; font-size: var(--px-font-ui); cursor: pointer;
+          padding: 6px 8px; min-height: 28px; box-shadow: 2px 2px 0 #222; line-height: 1.1;
         }
         .px-storage-mode-btn:hover { background: #f0e6d4; }
         .px-storage-mode-active {
@@ -1448,7 +1485,7 @@
         }
         #px-storage-search {
           background: #fffaf2; border: 1.5px solid #888; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 8px; padding: 3px 7px;
+          color: #222; font-family: inherit; font-size: var(--px-font-body); padding: 6px 8px; min-height: 28px;
           outline: none; flex: 1; min-width: 80px; max-width: 180px;
         }
         #px-storage-search:focus { border-color: rgba(98,42,255,0.7); }
@@ -1466,12 +1503,12 @@
         #px-storage-content::-webkit-scrollbar-track { background: rgba(60,20,140,0.2) !important; border-radius: 5px !important; }
         #px-storage-content::-webkit-scrollbar-thumb { background: rgba(98,42,255,0.4) !important; border-radius: 5px !important; min-height: 40px !important; }
         #px-storage-modal .px-st-section-hdr {
-          font-size: 9px !important; color: rgba(98,42,255,0.9) !important;
+          font-size: var(--px-font-ui) !important; color: rgba(98,42,255,0.9) !important;
           border-bottom: 1.5px solid rgba(98,42,255,0.3) !important; padding-bottom: 4px !important;
           margin-bottom: 5px !important; display: flex !important;
           align-items: center !important; justify-content: space-between !important;
         }
-        #px-storage-modal .px-st-section-count { font-size: 7px !important; color: #888 !important; }
+        #px-storage-modal .px-st-section-count { font-size: var(--px-font-meta) !important; color: #888 !important; }
         #px-storage-modal .px-st-chest {
           background: #fff8ee !important; border: 1.5px solid #ddd !important;
           border-radius: 8px !important; padding: 7px 9px !important;
@@ -1482,10 +1519,10 @@
           display: flex !important; align-items: center !important; gap: 6px !important;
         }
         #px-storage-modal .px-st-chest-name {
-          font-size: 8px !important; color: #333 !important; flex: 1 !important; word-break: break-word !important;
+          font-size: var(--px-font-ui) !important; color: #333 !important; flex: 1 !important; word-break: break-word !important;
         }
         #px-storage-modal .px-st-chest-meta {
-          font-size: 7px !important; color: #888 !important; white-space: nowrap !important; flex-shrink: 0 !important;
+          font-size: var(--px-font-meta) !important; color: #888 !important; white-space: nowrap !important; flex-shrink: 0 !important;
         }
         #px-storage-modal .px-st-items {
           display: flex !important; flex-wrap: wrap !important; gap: 5px !important;
@@ -1511,13 +1548,14 @@
           background: #efe6ff; border: 1.5px solid #622aff; border-radius: 8px;
         }
         #px-storage-lookup.px-st-lookup-open { display: flex; }
-        #px-storage-lookup .px-st-lookup-title { font-size: 8px; color: #222; }
+        #px-storage-lookup .px-st-lookup-title { font-size: var(--px-font-ui); color: #222; }
         #px-storage-lookup .px-st-lookup-row {
-          font-size: 7px; color: #333; line-height: 1.4;
+          font-size: var(--px-font-meta); color: #333; line-height: 1.4;
         }
         #px-storage-lookup .px-st-lookup-clear {
           align-self: flex-start; background: #fffaf2; border: 1.5px solid #222;
-          border-radius: 6px; font-family: inherit; font-size: 7px; cursor: pointer;
+          border-radius: 6px; font-family: inherit; font-size: var(--px-font-ui); cursor: pointer;
+          min-height: 28px;
           padding: 2px 6px;
         }
         #px-storage-modal .px-st-chest.px-st-chest-hit {
@@ -1557,14 +1595,14 @@
           pointer-events: none !important; display: block !important;
         }
         #px-storage-modal .px-st-chest-empty {
-          font-size: 7px !important; color: #aaa !important; font-style: italic !important;
+          font-size: var(--px-font-meta) !important; color: #aaa !important; font-style: italic !important;
         }
         #px-storage-modal .px-st-empty {
-          font-size: 8px !important; color: rgba(0,0,0,0.4) !important;
+          font-size: var(--px-font-meta) !important; color: rgba(0,0,0,0.4) !important;
           font-style: italic !important; padding: 4px 0 !important;
         }
         .px-st-search-summary {
-          font-size: 8px; color: rgba(98,42,255,0.85); padding: 2px 0;
+          font-size: var(--px-font-meta); color: rgba(98,42,255,0.85); padding: 2px 0;
           border-bottom: 1px solid rgba(98,42,255,0.15); padding-bottom: 6px;
         }
         .px-st-totals-row {
@@ -1576,9 +1614,9 @@
           width: 18px; height: 18px; background: #eee; border-radius: 3px;
           flex-shrink: 0; font-size: 8px; color: #bbb; display: flex; align-items: center; justify-content: center;
         }
-        .px-st-totals-name { flex: 1; font-size: 8px; color: #333; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .px-st-totals-qty { font-size: 8px; font-weight: bold; color: #222; white-space: nowrap; }
-        .px-st-totals-detail { font-size: 6px; color: #888; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+        .px-st-totals-name { flex: 1; font-size: var(--px-font-ui); color: #333; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .px-st-totals-qty { font-size: var(--px-font-ui); font-weight: bold; color: #222; white-space: nowrap; }
+        .px-st-totals-detail { font-size: var(--px-font-meta); color: #888; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
       `;
       (document.head || document.documentElement).appendChild(s);
     }
@@ -1779,7 +1817,8 @@
       stModal.innerHTML = `
         <div id="px-storage-modal-box">
           <div id="px-storage-modal-header">
-            <span id="px-storage-modal-title">📦 Storage</span>
+            <button class="px-storage-mode-btn" id="px-storage-back" title="Back to chat">← Back</button>
+            <span id="px-storage-modal-title">Storage</span>
             <button class="px-storage-mode-btn px-storage-mode-active" data-mode="browse">Browse</button>
             <button class="px-storage-mode-btn" data-mode="totals">Totals</button>
             <input id="px-storage-search" type="text" placeholder="Search items…" maxlength="80" autocomplete="off"/>
@@ -1794,6 +1833,7 @@
       chestLayer.id = 'px-chest-highlight-layer';
       document.body.appendChild(chestLayer);
       stModal.querySelector('#px-storage-modal-close').addEventListener('click', closeStorageModal);
+      stModal.querySelector('#px-storage-back').addEventListener('click', closeStorageModal);
       stModal.querySelector('#px-storage-modal-header').addEventListener('click', e => {
         const btn = e.target.closest('.px-storage-mode-btn');
         if (!btn) return;
@@ -2122,19 +2162,15 @@
       const screen = worldToScreen(null, null, cam);
       if (!screen) return;
 
-      // Layout box 48×64, scaled from bottom-center by --px-s (2 at normal zoom).
-      // At normal zoom: sprite centre 480 px right of the player, sprite bottom
-      // 320 px below the camera centre (layout left = x + 456, top = y + 256).
-      // Both distances scale with the map zoom; the size has a minimum.
-      const k  = stepZoomFactor(cam);
-      const ks = sizeFactor();
-      const visW = 96 * ks, visH = 128 * ks;
-      // Keep the whole sprite on screen (16 px margin) when a big zoom would
-      // push him past the edge.
+      // Layout box 48×64. Scale so the companion matches a ~48-world-unit avatar
+      // using cameraFrame world size + canvas CSS pixels. Shrinks/grows with zoom.
+      stepZoomFactor(cam);
+      const metrics = spriteMetrics(cam);
+      const visW = metrics.visW, visH = metrics.visH;
       const margin = 16;
-      const cx     = Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + 480 * k));
-      const bottom = Math.max(visH + margin, Math.min(window.innerHeight - margin, screen.y + 320 * k));
-      el.style.setProperty('--px-s', (2 * ks).toFixed(4));
+      const cx     = Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + metrics.offsetX));
+      const bottom = Math.max(visH + margin, Math.min(window.innerHeight - margin, screen.y + visH * 0.55 + metrics.offsetY));
+      el.style.setProperty('--px-s', metrics.scale.toFixed(4));
       el.style.left = (cx - 24).toFixed(1) + 'px';
       el.style.top  = (bottom - 64).toFixed(1) + 'px';
       spriteCentreX = cx;
@@ -2165,7 +2201,7 @@
       // Panel starts 100 px left of Pixin's centre.
       const centreX = spriteCentreX != null ? spriteCentreX : screen.x + 480;
       const panelLeft = centreX - 100;
-      const panelWidth = Math.min(312, Math.round(window.innerWidth * 0.86));
+      const panelWidth = Math.min(380, Math.round(window.innerWidth * 0.92));
       const clampedLeft = Math.max(8, Math.min(window.innerWidth - panelWidth - 8, panelLeft));
       const clampedBottom = Math.round(Math.max(10, panelBottom));
 
@@ -2176,7 +2212,7 @@
       // Keep the compact panel below the game HUD (~72 px) and let #px-messages scroll.
       const HUD_TOP_SAFE = 72;
       const availableHeight = window.innerHeight - clampedBottom - HUD_TOP_SAFE;
-      panel.style.maxHeight = Math.round(Math.max(140, Math.min(280, availableHeight))) + 'px';
+      panel.style.maxHeight = Math.round(Math.max(180, Math.min(340, availableHeight))) + 'px';
     }
 
     // rAF loop — runs continuously every frame.
@@ -3095,7 +3131,8 @@
       if (!taskboardDrawerOpen) return;
       const ctx = latestPlayerContext ?? {};
       const orders = Array.isArray(ctx.taskboard) ? ctx.taskboard.filter(o => o && o.itemName) : [];
-      drawer.innerHTML = '<div class="px-tb-title">Taskboard — click an item to filter the Marketplace</div>';
+      drawer.innerHTML = '<div class="px-tb-head"><div class="px-tb-title">Tasks</div><button type="button" class="px-tb-back" id="px-tb-back">← Back</button></div><div class="px-tb-hint">Click an item to filter the Marketplace</div>';
+      drawer.querySelector('#px-tb-back')?.addEventListener('click', toggleTaskboardDrawer);
       if (orders.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'px-tb-empty';

@@ -138,12 +138,14 @@ test('coexist and marketplace helper scripts are packaged', () => {
   assert.ok(existsExt('coexist-hooks.js'));
   assert.ok(existsExt('market-filter.js'));
   assert.ok(existsExt('storage-lookup.js'));
+  assert.ok(existsExt('companion-layout.js'));
   const wars = (manifest.web_accessible_resources || []).flatMap(g => g.resources || []);
   assert.ok(wars.includes('coexist-hooks.js'));
   assert.ok(wars.includes('market-filter.js'));
   execFileSync(process.execPath, ['--check', path.join(EXT, 'coexist-hooks.js')], { stdio: 'pipe' });
   execFileSync(process.execPath, ['--check', path.join(EXT, 'market-filter.js')], { stdio: 'pipe' });
   execFileSync(process.execPath, ['--check', path.join(EXT, 'storage-lookup.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'companion-layout.js')], { stdio: 'pipe' });
 });
 
 test('network hooks chain and re-wrap instead of capturing fetch once', () => {
@@ -155,8 +157,11 @@ test('network hooks chain and re-wrap instead of capturing fetch once', () => {
 });
 
 test('companion chat panel default size is compact', () => {
-  assert.ok(contentJs.includes('width: min(312px, 86vw)'), 'panel width should be compact');
-  assert.ok(contentJs.includes('max-height: 156px'), 'messages area should be compact');
+  assert.ok(contentJs.includes('width: min(380px, 92vw)'), 'panel width should stay compact');
+  assert.ok(contentJs.includes('max-height: 188px'), 'messages area should stay compact');
+  assert.ok(contentJs.includes('--px-font-ui: 12px'), 'UI tabs should use the 12px type scale');
+  assert.ok(contentJs.includes('--px-font-body: 13px'), 'body text should use the 13px type scale');
+  assert.ok(contentJs.includes('min-height: 28px'), 'header tabs should have 28px tap targets');
   assert.ok(contentJs.includes('HUD_TOP_SAFE'), 'panel positioning should leave room for the game HUD');
   assert.ok(contentJs.includes('data-persona="pixin"'));
   assert.ok(contentJs.includes('data-verbosity="quiet"'));
@@ -181,8 +186,13 @@ test('storage window docks to the chat panel instead of screen center', () => {
     'storage modal should no longer be a centered fullscreen overlay');
   assert.ok(contentJs.includes('pointer-events: none'), 'storage overlay chrome should not block the game');
   const lookupJs = read('extension/storage-lookup.js');
-  assert.ok(lookupJs.includes('beside-left'));
+  assert.ok(lookupJs.includes('beside-right'));
+  assert.ok(lookupJs.includes('WIDE_DOCK_MIN_WIDTH'));
   assert.ok(manifest.content_scripts[0].js.includes('storage-lookup.js'));
+  assert.ok(manifest.content_scripts[0].js.includes('companion-layout.js'));
+  assert.ok(contentJs.includes('companionSpriteMetrics'));
+  assert.ok(contentJs.includes('id="px-storage-back"'));
+  assert.ok(contentJs.includes('id="px-tb-back"') || contentJs.includes("px-tb-back"));
 });
 
 test('clicking a storage item looks up and highlights matching chests', () => {
