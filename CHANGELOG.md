@@ -20,7 +20,7 @@ The Storage window opens beside or over the companion chat instead of the middle
 Click an item in Storage to list every chest that holds it, with chest name, land, and quantity. Matching chests on your current land get a pulsing on-screen marker so you can walk straight to them. Click the item again, or Clear highlight, to turn it off.
 
 **Companion matches your avatar size**
-Pixin, Royagi, and Nyanko now scale with the live camera zoom and canvas size so they stand at about the same height as your Pixels avatar.
+Pixin, Royagi, and Nyanko now scale with the live camera zoom and canvas size so they stand at about the same height as your Pixels avatar. He stays side-pinned to the right of the player, not on top of the avatar. The chat panel is a slim 296 px strip tucked to the side edge.
 
 **Laptop Storage and Tasks stay on the chat**
 On laptop and medium screens, Storage and Tasks overlay the chat panel. Side-by-side Storage is only used on wide desktops (1500 px and up) when there is room on the right margin.

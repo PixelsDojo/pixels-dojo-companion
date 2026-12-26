@@ -157,7 +157,9 @@ test('network hooks chain and re-wrap instead of capturing fetch once', () => {
 });
 
 test('companion chat panel default size is compact', () => {
-  assert.ok(contentJs.includes('width: min(380px, 92vw)'), 'panel width should stay compact');
+  assert.ok(contentJs.includes('width: min(296px, 84vw)'), 'panel width should stay slim and side-tucked');
+  assert.ok(contentJs.includes('pinCompanionToSide'), 'sprite should stay side-pinned');
+  assert.ok(contentJs.includes('tuckPanelToSide'), 'panel should tuck to the side edge');
   assert.ok(contentJs.includes('max-height: 188px'), 'messages area should stay compact');
   assert.ok(contentJs.includes('--px-font-ui: 12px'), 'UI tabs should use the 12px type scale');
   assert.ok(contentJs.includes('--px-font-body: 13px'), 'body text should use the 13px type scale');

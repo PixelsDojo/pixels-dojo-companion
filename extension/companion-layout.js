@@ -12,8 +12,11 @@
   const LAYOUT_H = 64;          // #px-float-sprite CSS height before scale
   const MIN_VIS_H = 36;         // stays clickable when zoomed far out
   const MAX_VIS_H = 96;         // never balloons past ~2× avatar
-  const SIDE_GAP_WORLD = 40;    // stand beside the player, in world units
-  const FOOT_GAP_WORLD = 8;
+  // Original side-pin: Pixin sits well to the right of the camera-centered player.
+  const SIDE_PIN_X = 480;
+  const SIDE_PIN_Y = 320;
+  const PANEL_WIDTH = 296;
+  const PANEL_VW = 0.84;
 
   function cssPerWorldUnit(cam, canvasRect) {
     if (canvasRect && canvasRect.width > 0 && cam && cam.worldWidth > 0) {
@@ -45,9 +48,39 @@
       visW,
       visH,
       scale,
-      offsetX: SIDE_GAP_WORLD * cssPerWorld,
-      offsetY: FOOT_GAP_WORLD * cssPerWorld,
+      offsetX: SIDE_PIN_X,
+      offsetY: SIDE_PIN_Y,
     };
+  }
+
+  /**
+   * Pin the companion to the side of the screen, matching the pre-polish
+   * placement: 480 px right and 320 px below the camera-centered player,
+   * scaled by the live zoom factor. Never lands on the avatar.
+   */
+  function pinCompanionToSide(screen, zoomFactor, metrics, viewport) {
+    const k = (typeof zoomFactor === 'number' && zoomFactor > 0) ? zoomFactor : 1;
+    const visW = metrics && metrics.visW ? metrics.visW : 36;
+    const visH = metrics && metrics.visH ? metrics.visH : 48;
+    const vw = viewport && viewport.width ? viewport.width : 1280;
+    const vh = viewport && viewport.height ? viewport.height : 720;
+    const margin = 16;
+    const sx = screen && typeof screen.x === 'number' ? screen.x : vw / 2;
+    const sy = screen && typeof screen.y === 'number' ? screen.y : vh * 0.45;
+    const cx = Math.max(visW / 2 + margin, Math.min(vw - visW / 2 - margin, sx + SIDE_PIN_X * k));
+    const bottom = Math.max(visH + margin, Math.min(vh - margin, sy + SIDE_PIN_Y * k));
+    return { cx, bottom, visW, visH, sidePinned: cx > vw * 0.62 };
+  }
+
+  function slimPanelWidth(viewportWidth) {
+    const vw = viewportWidth || 1280;
+    return Math.min(PANEL_WIDTH, Math.round(vw * PANEL_VW));
+  }
+
+  function tuckPanelToSide(panelWidth, viewportWidth) {
+    const vw = viewportWidth || 1280;
+    const width = panelWidth || slimPanelWidth(vw);
+    return Math.max(8, vw - width - 8);
   }
 
   return {
@@ -55,7 +88,13 @@
     LAYOUT_H,
     MIN_VIS_H,
     MAX_VIS_H,
+    SIDE_PIN_X,
+    SIDE_PIN_Y,
+    PANEL_WIDTH,
     cssPerWorldUnit,
     companionSpriteMetrics,
+    pinCompanionToSide,
+    slimPanelWidth,
+    tuckPanelToSide,
   };
 });

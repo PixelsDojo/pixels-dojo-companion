@@ -517,7 +517,7 @@
         return window.PxCompanionLayout.companionSpriteMetrics(cam, rect);
       }
       const ks = sizeFactor();
-      return { visW: 96 * ks, visH: 128 * ks, scale: 2 * ks, offsetX: 80 * ks, offsetY: 16 * ks, cssPerWorld: ks };
+      return { visW: 36 * ks, visH: 48 * ks, scale: 0.75 * ks, offsetX: 480, offsetY: 320, cssPerWorld: ks };
     }
 
     // Where Pixin was drawn this frame (screen px), shared with the panel so the
@@ -718,7 +718,7 @@
         /* ── Panel — transparent container, positioned above sprite by JS ── */
         #px-companion-panel {
           position: fixed;
-          width: min(380px, 92vw);
+          width: min(296px, 84vw);
           --px-font-meta: 11px;
           --px-font-ui: 12px;
           --px-font-body: 13px;
@@ -764,7 +764,7 @@
           font-family: inherit;
           font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 6px 8px;
+          padding: 5px 6px;
           min-height: 28px;
           white-space: nowrap;
           box-shadow: 1px 1px 0 #222;
@@ -794,7 +794,7 @@
           font-family: inherit;
           font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 6px 8px;
+          padding: 5px 6px;
           min-height: 28px;
           white-space: nowrap;
           box-shadow: 1px 1px 0 #222;
@@ -822,7 +822,7 @@
           font-family: inherit;
           font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 6px 8px;
+          padding: 5px 6px;
           min-height: 28px;
           white-space: nowrap;
           box-shadow: 1px 1px 0 #222;
@@ -951,7 +951,7 @@
           font-style: italic;
           line-height: 1.45;
           align-self: flex-start;
-          max-width: min(360px, calc(92vw - 12px));
+          max-width: min(280px, calc(84vw - 12px));
         }
 
         /* ── Speech bubble ──────────────────────────────────────────────── */
@@ -961,7 +961,7 @@
           border: 2px solid #222;
           border-radius: 10px;
           padding: 8px 10px;
-          max-width: min(360px, calc(92vw - 12px));
+          max-width: min(280px, calc(84vw - 12px));
           word-wrap: break-word;
           white-space: pre-line;
           font-size: var(--px-font-body);
@@ -1457,7 +1457,7 @@
         #px-storage-modal.px-modal-visible { display: block; }
         #px-storage-modal-box {
           background: #fffaf2; border: 2px solid #222; border-radius: 12px;
-          box-shadow: 4px 4px 0 #222; width: min(380px, 92vw);
+          box-shadow: 4px 4px 0 #222; width: min(296px, 84vw);
           max-height: min(420px, calc(100vh - 96px)); display: flex; flex-direction: column;
           font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
           font-size: 13px; overflow: hidden;
@@ -2164,12 +2164,16 @@
 
       // Layout box 48×64. Scale so the companion matches a ~48-world-unit avatar
       // using cameraFrame world size + canvas CSS pixels. Shrinks/grows with zoom.
-      stepZoomFactor(cam);
+      // Placement stays side-pinned: 480 px right / 320 px below the player.
+      const k = stepZoomFactor(cam);
       const metrics = spriteMetrics(cam);
+      const pinned = (window.PxCompanionLayout && typeof window.PxCompanionLayout.pinCompanionToSide === 'function')
+        ? window.PxCompanionLayout.pinCompanionToSide(screen, k, metrics, { width: window.innerWidth, height: window.innerHeight })
+        : null;
       const visW = metrics.visW, visH = metrics.visH;
       const margin = 16;
-      const cx     = Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + metrics.offsetX));
-      const bottom = Math.max(visH + margin, Math.min(window.innerHeight - margin, screen.y + visH * 0.55 + metrics.offsetY));
+      const cx     = pinned ? pinned.cx : Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + 480 * k));
+      const bottom = pinned ? pinned.bottom : Math.max(visH + margin, Math.min(window.innerHeight - margin, screen.y + 320 * k));
       el.style.setProperty('--px-s', metrics.scale.toFixed(4));
       el.style.left = (cx - 24).toFixed(1) + 'px';
       el.style.top  = (bottom - 64).toFixed(1) + 'px';
@@ -2200,9 +2204,13 @@
 
       // Panel starts 100 px left of Pixin's centre.
       const centreX = spriteCentreX != null ? spriteCentreX : screen.x + 480;
-      const panelLeft = centreX - 100;
-      const panelWidth = Math.min(380, Math.round(window.innerWidth * 0.92));
-      const clampedLeft = Math.max(8, Math.min(window.innerWidth - panelWidth - 8, panelLeft));
+      const panelWidth = (window.PxCompanionLayout && window.PxCompanionLayout.slimPanelWidth)
+        ? window.PxCompanionLayout.slimPanelWidth(window.innerWidth)
+        : Math.min(296, Math.round(window.innerWidth * 0.84));
+      // Tuck the slim panel to the right edge so the game stays open on laptops.
+      const clampedLeft = (window.PxCompanionLayout && window.PxCompanionLayout.tuckPanelToSide)
+        ? window.PxCompanionLayout.tuckPanelToSide(panelWidth, window.innerWidth)
+        : Math.max(8, window.innerWidth - panelWidth - 8);
       const clampedBottom = Math.round(Math.max(10, panelBottom));
 
       panel.style.transform = 'none'; // override CSS translateX(-50%) default

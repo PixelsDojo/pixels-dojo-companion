@@ -109,7 +109,7 @@
 
     const panel = panelRect && panelRect.width
       ? panelRect
-      : { left: Math.max(EDGE, vw - 396), top: Math.max(hud, vh - 360), width: 380, height: 280 };
+      : { left: Math.max(EDGE, vw - 304), top: Math.max(hud, vh - 360), width: 296, height: 280 };
 
     const overlayWidth = panel.width;
     const overlayHeight = Math.max(panel.height, Math.min(420, vh - hud - EDGE));

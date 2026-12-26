@@ -61,6 +61,29 @@ test('sprite height stays inside the min/max clamps', () => {
   assert.strictEqual(huge.visH, layout.MAX_VIS_H);
 });
 
+test('companion stays side-pinned away from the center avatar', () => {
+  const metrics = layout.companionSpriteMetrics(
+    { worldWidth: 1366, worldHeight: 768, zoom: 1 },
+    { width: 1366, height: 768 }
+  );
+  const pinned = layout.pinCompanionToSide(
+    { x: 683, y: 346 },
+    1,
+    metrics,
+    { width: 1366, height: 768 }
+  );
+  assert.ok(pinned.cx > 1366 * 0.62, 'Pixin should stay on the side of the screen');
+  assert.ok(Math.abs(pinned.cx - 683) > 200, 'Pixin should not sit on top of the player avatar');
+  assert.strictEqual(pinned.cx, 683 + 480);
+  assert.strictEqual(metrics.visH, 48);
+});
+
+test('slim panel tucks to the right edge at 296px', () => {
+  assert.strictEqual(layout.slimPanelWidth(1366), 296);
+  assert.strictEqual(layout.tuckPanelToSide(296, 1366), 1366 - 296 - 8);
+  assert.ok(layout.tuckPanelToSide(296, 1366) > 1366 * 0.7);
+});
+
 test('canvas CSS size is part of the world-to-screen ratio', () => {
   const metrics = layout.companionSpriteMetrics(
     { worldWidth: 1280, worldHeight: 720, zoom: 1 },

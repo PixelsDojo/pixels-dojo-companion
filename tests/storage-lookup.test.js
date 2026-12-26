@@ -26,7 +26,7 @@ function test(name, fn) {
 }
 
 test('laptop viewports overlay storage on the chat panel footprint', () => {
-  const panel = { left: 900, top: 220, width: 380, height: 280 };
+  const panel = { left: 1062, top: 220, width: 296, height: 280 };
   const dock = storage.dockStorageRect(panel, { width: 1366, height: 768 }, { hudTopSafe: 72 });
   assert.strictEqual(dock.mode, 'overlay');
   assert.strictEqual(dock.left, panel.left);
@@ -35,17 +35,17 @@ test('laptop viewports overlay storage on the chat panel footprint', () => {
   assert.ok(dock.left > 1366 * 0.5, 'storage should stay on the chat side, not the center avatar');
 });
 
-test('wide desktops may dock storage to the right margin only', () => {
-  const panel = { left: 1080, top: 240, width: 380, height: 280 };
+test('wide desktops overlay storage on the slim side panel when it is already at the edge', () => {
+  const panel = { left: 1616, top: 240, width: 296, height: 280 };
   const dock = storage.dockStorageRect(panel, { width: 1920, height: 1080 }, { hudTopSafe: 72 });
-  assert.strictEqual(dock.mode, 'beside-right');
-  assert.ok(dock.left >= panel.left + panel.width, 'wide dock should sit to the right of chat');
-  assert.ok(dock.left >= 1920 * 0.58, 'wide dock should stay in the right margin');
+  assert.strictEqual(dock.mode, 'overlay');
+  assert.strictEqual(dock.left, panel.left);
+  assert.ok(dock.left > 1920 * 0.7, 'storage should stay tucked to the side edge');
 });
 
 test('overlays the chat panel when a wide right dock would leave the viewport', () => {
   const dock = storage.dockStorageRect(
-    { left: 1500, top: 180, width: 380, height: 280 },
+    { left: 1296, top: 180, width: 296, height: 280 },
     { width: 1600, height: 900 },
     { hudTopSafe: 72 }
   );
