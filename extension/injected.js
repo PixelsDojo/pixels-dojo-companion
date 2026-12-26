@@ -2339,6 +2339,7 @@
       walletAddress: null,
       playerX:       null, // world X coordinate — used to position floating sprite
       playerY:       null, // world Y coordinate
+      mapId:         null, // current land/map id, used to highlight chests on this map
       isMoving:      false, // true when player moved since last sample
       facing:        'right', // 'left' | 'right' — last known walk direction
       taskboard:     [],   // live snapshot of visible taskboard order cards
@@ -2535,6 +2536,52 @@
       }
     }
 
+    function _lookupEntity(collection, mid) {
+      if (!collection || mid == null) return null;
+      const key = String(mid);
+      try {
+        if (typeof collection.get === 'function') return collection.get(key) ?? collection.get(mid) ?? null;
+        if (collection[key]) return collection[key];
+      } catch (_) {}
+      return null;
+    }
+
+    function _readChestWorldPos(mid) {
+      const scene = getScene();
+      const room = scene?.stateManager?.room;
+      const sources = [
+        _lookupEntity(scene?.entities, mid),
+        _lookupEntity(room?.state?.entities, mid),
+        _lookupEntity(scene?.stateManager?.selfPlayer?.entities, mid),
+      ];
+      for (let i = 0; i < sources.length; i++) {
+        const ent = sources[i];
+        if (!ent) continue;
+        const pairs = [
+          [ent.x, ent.y],
+          [ent.worldX, ent.worldY],
+          [ent.position && ent.position.x, ent.position && ent.position.y],
+        ];
+        for (let p = 0; p < pairs.length; p++) {
+          const x = pairs[p][0];
+          const y = pairs[p][1];
+          if (typeof x === 'number' && typeof y === 'number' && isFinite(x) && isFinite(y)) {
+            return { x, y };
+          }
+        }
+      }
+      return null;
+    }
+
+    function _attachChestWorldPos(mid, entry) {
+      const pos = _readChestWorldPos(mid);
+      if (pos) {
+        entry.x = pos.x;
+        entry.y = pos.y;
+      }
+      return entry;
+    }
+
     // Extract items from a storage/chest message and cache by mid.
     function _tryExtractChestItems(mid, message) {
       const rawSlots = message.slots ?? message.items ?? message.storage ?? message.inventory ?? null;
@@ -2562,6 +2609,7 @@
       processSlots(rawSlots);
       if (items.length === 0) return false;
       const entry = { items, size: message.size ?? items.length, capturedAt: Date.now() };
+      _attachChestWorldPos(mid, entry);
       _chestCache[mid] = entry;
       ctx.storageChests = { ..._chestCache };
       console.log(TAG, '[room][storage] chest cached from message', { mid, itemCount: items.length });
@@ -2588,6 +2636,8 @@
           ctx.playerX = _wv.x + _wv.width / 2;
           ctx.playerY = _wv.y + _wv.height / 2;
         }
+        const _mapIdNow = getScene()?.stateManager?.mapId;
+        if (_mapIdNow != null) ctx.mapId = String(_mapIdNow);
 
         const dx = ctx.playerX !== null && prevPlayerX !== null ? ctx.playerX - prevPlayerX : 0;
         const dy = ctx.playerY !== null && prevPlayerY !== null ? ctx.playerY - prevPlayerY : 0;
@@ -3083,6 +3133,7 @@
           lastMapId = mapId;
           lastMapLimitsSnapshot = null; // re-report all limits for the new map
         }
+        if (mapId != null) ctx.mapId = String(mapId);
 
         // mapLimits ------------------------------------------------------------
         const limitItems = stateManager.mapLimits?.$items;
@@ -3972,11 +4023,16 @@
             storageName: storageName ? String(storageName) : null,
             landId:      entityMapId ?? (mapEnt ? mapId : null) ?? existing?.landId ?? null,
           };
+          _attachChestWorldPos(midStr, newEntries[midStr]);
+          if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
+            newEntries[midStr].x = existing.x;
+            newEntries[midStr].y = existing.y;
+          }
         });
 
         const _hashable = {};
         for (const [_m, _e] of Object.entries(newEntries)) {
-          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId };
+          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId, x: _e.x, y: _e.y };
         }
         const hash = JSON.stringify(_hashable);
         if (hash === _lastSelfPlayerChestHash) return;
@@ -4068,6 +4124,7 @@
           capturedAt: Date.now(), source: 'openWindow',
           landId: existing?.landId ?? mapId,
         };
+        _attachChestWorldPos(mid, entry);
         _chestCache[mid]  = entry;
         ctx.storageChests = { ..._chestCache };
         console.log(TAG, `[storage] openWindow: ${items.length} items, mid=${mid}, source=openWindow`);

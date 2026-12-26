@@ -13,6 +13,12 @@ The companion chat box is narrower and shorter, with tighter padding, so it stay
 **Taskboard copy and Marketplace filter**
 Open the Taskboard once and the companion keeps a compact copy of your orders. In the Marketplace, click an item to filter the buy search and fill the quantity you still need. If the Marketplace is closed, the name and quantity are copied and a short hint asks you to open it.
 
+**Storage docks to the chat panel**
+The Storage window opens beside or over the companion chat instead of the middle of the game, and stays below the HUD.
+
+**Find an item in your chests**
+Click an item in Storage to list every chest that holds it, with chest name, land, and quantity. Matching chests on your current land get a pulsing on-screen marker so you can walk straight to them. Click the item again, or Clear highlight, to turn it off.
+
 ---
 ## v0.3.4 — 24 December 2026
 

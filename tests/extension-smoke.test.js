@@ -137,11 +137,13 @@ test('extension version is 0.3.5 in manifest and injected.js', () => {
 test('coexist and marketplace helper scripts are packaged', () => {
   assert.ok(existsExt('coexist-hooks.js'));
   assert.ok(existsExt('market-filter.js'));
+  assert.ok(existsExt('storage-lookup.js'));
   const wars = (manifest.web_accessible_resources || []).flatMap(g => g.resources || []);
   assert.ok(wars.includes('coexist-hooks.js'));
   assert.ok(wars.includes('market-filter.js'));
   execFileSync(process.execPath, ['--check', path.join(EXT, 'coexist-hooks.js')], { stdio: 'pipe' });
   execFileSync(process.execPath, ['--check', path.join(EXT, 'market-filter.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'storage-lookup.js')], { stdio: 'pipe' });
 });
 
 test('network hooks chain and re-wrap instead of capturing fetch once', () => {
@@ -170,6 +172,27 @@ test('Taskboard drawer and Marketplace click-to-filter are present', () => {
   assert.ok(marketJs.includes('setReactInputValue'));
   assert.ok(marketJs.includes("new Ev('input'"));
   assert.ok(marketJs.includes('taskboardBuyNeed'));
+});
+
+test('storage window docks to the chat panel instead of screen center', () => {
+  assert.ok(contentJs.includes('updateStorageDock'), 'storage should reposition with the chat panel');
+  assert.ok(contentJs.includes('dockStorageRect'), 'storage dock helper should be used');
+  assert.ok(!contentJs.includes('align-items: center; justify-content: center;\n        }\n        #px-storage-modal.px-modal-visible'),
+    'storage modal should no longer be a centered fullscreen overlay');
+  assert.ok(contentJs.includes('pointer-events: none'), 'storage overlay chrome should not block the game');
+  const lookupJs = read('extension/storage-lookup.js');
+  assert.ok(lookupJs.includes('beside-left'));
+  assert.ok(manifest.content_scripts[0].js.includes('storage-lookup.js'));
+});
+
+test('clicking a storage item looks up and highlights matching chests', () => {
+  assert.ok(contentJs.includes('toggleStorageItemLookup'));
+  assert.ok(contentJs.includes('findChestsWithItem'));
+  assert.ok(contentJs.includes('px-chest-highlight-layer'));
+  assert.ok(contentJs.includes('px-chest-marker'));
+  assert.ok(contentJs.includes('Clear highlight'));
+  assert.ok(injectedJs.includes('_readChestWorldPos'), 'injected.js should read chest world positions');
+  assert.ok(injectedJs.includes('ctx.mapId'), 'player context should include the current map id');
 });
 
 test('root release zip is not required in git', () => {
