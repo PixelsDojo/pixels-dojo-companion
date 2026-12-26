@@ -139,6 +139,8 @@ test('coexist and marketplace helper scripts are packaged', () => {
   assert.ok(existsExt('market-filter.js'));
   assert.ok(existsExt('storage-lookup.js'));
   assert.ok(existsExt('companion-layout.js'));
+  assert.ok(existsExt('companion-scroll.js'));
+  assert.ok(manifest.content_scripts[0].js[0] === 'companion-scroll.js', 'wheel guard must load at document_start before the UI');
   const wars = (manifest.web_accessible_resources || []).flatMap(g => g.resources || []);
   assert.ok(wars.includes('coexist-hooks.js'));
   assert.ok(wars.includes('market-filter.js'));
@@ -146,6 +148,7 @@ test('coexist and marketplace helper scripts are packaged', () => {
   execFileSync(process.execPath, ['--check', path.join(EXT, 'market-filter.js')], { stdio: 'pipe' });
   execFileSync(process.execPath, ['--check', path.join(EXT, 'storage-lookup.js')], { stdio: 'pipe' });
   execFileSync(process.execPath, ['--check', path.join(EXT, 'companion-layout.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'companion-scroll.js')], { stdio: 'pipe' });
 });
 
 test('network hooks chain and re-wrap instead of capturing fetch once', () => {
@@ -223,7 +226,9 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(contentJs.includes('backdrop-filter: blur(4px)'), 'chat chrome should blur the map underneath');
   assert.ok(contentJs.includes('#px-storage-content'), 'storage list container should exist');
   assert.ok(contentJs.includes('overscroll-behavior: contain'), 'storage list should contain wheel scrolling');
-  assert.ok(contentJs.includes('keepStorageWheel'), 'storage wheel events should not reach the game canvas');
+  assert.ok(contentJs.includes('companion-scroll.js') || read('extension/companion-scroll.js').includes('capture: true'), 'storage wheel events should be captured before the game canvas');
+  assert.ok(contentJs.includes('flex: 1 1 0% !important'), 'storage list should be a bounded flex scroller');
+  assert.ok(contentJs.includes('overflow-y: auto !important'), 'storage list should scroll vertically');
   assert.ok(contentJs.includes('id="px-chest-tooltip"') || contentJs.includes("chestTip.id = 'px-chest-tooltip'"), 'hover chest tooltip should be created');
   assert.ok(contentJs.includes('pointer-events: none'), 'chest tooltip and highlight layer must not block chest clicks');
   assert.ok(contentJs.includes('chestUnderPointer'), 'hover preview should hit-test chests');

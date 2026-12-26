@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "ts-node src/db/seed.ts",
     "pack:extension": "node scripts/pack-extension.js",
-    "test": "ts-node --transpile-only tests/catalogPage.test.ts && ts-node --transpile-only tests/coinStrategyFilters.test.ts && ts-node --transpile-only tests/marketDemand.test.ts && node tests/extension-smoke.test.js && node tests/coexist-hooks.test.js && node tests/market-filter.test.js && node tests/storage-lookup.test.js && node tests/companion-layout.test.js && node tests/menu-popout.test.js"
+    "test": "ts-node --transpile-only tests/catalogPage.test.ts && ts-node --transpile-only tests/coinStrategyFilters.test.ts && ts-node --transpile-only tests/marketDemand.test.ts && node tests/extension-smoke.test.js && node tests/coexist-hooks.test.js && node tests/market-filter.test.js && node tests/storage-lookup.test.js && node tests/companion-layout.test.js && node tests/menu-popout.test.js && node tests/companion-scroll.test.js"
   },
   "dependencies": {
     "better-sqlite3": "^11.1.2",

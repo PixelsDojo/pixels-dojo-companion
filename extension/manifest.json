@@ -14,7 +14,7 @@
   "content_scripts": [
     {
       "matches": ["*://*.pixels.xyz/*"],
-      "js": ["storage-lookup.js", "companion-layout.js", "content.js"],
+      "js": ["companion-scroll.js", "storage-lookup.js", "companion-layout.js", "content.js"],
       "run_at": "document_start"
     }
   ],

@@ -1538,7 +1538,7 @@
           background: #fffaf2; border: 2px solid #222; border-radius: 12px;
           box-shadow: 4px 4px 0 #222; width: min(296px, 84vw);
           max-height: min(420px, calc(100vh - 96px));
-          display: flex; flex-direction: column; overflow: hidden;
+          display: flex !important; flex-direction: column !important; overflow: hidden !important;
           font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
           -webkit-font-smoothing: none;
           font-size: 13px;
@@ -1577,8 +1577,12 @@
         }
         #px-storage-modal-close:hover { color: #622aff; }
         #px-storage-content {
-          flex: 1 1 auto; min-height: 0; overflow-y: auto;
-          overscroll-behavior: contain; pointer-events: auto;
+          flex: 1 1 0% !important; min-height: 0 !important;
+          overflow-y: auto !important; overflow-x: hidden !important;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
+          pointer-events: auto !important;
+          user-select: text;
           padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 12px;
         }
         #px-storage-content::-webkit-scrollbar { display: block !important; width: 10px !important; }
@@ -1965,14 +1969,8 @@
       searchEl.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.preventDefault(); closeStorageModal(); }
       });
-      // Keep wheel scrolling inside Storage. The game listens for wheel zoom on
-      // the window, so the event must not bubble or the list never moves.
-      const storageBox = stModal.querySelector('#px-storage-modal-box');
-      const storageList = stModal.querySelector('#px-storage-content');
-      const keepStorageWheel = (e) => { e.stopPropagation(); };
-      storageBox.addEventListener('wheel', keepStorageWheel, { passive: true });
-      storageList.addEventListener('wheel', keepStorageWheel, { passive: true });
-      stModal.querySelector('#px-storage-lookup').addEventListener('wheel', keepStorageWheel, { passive: true });
+      // Wheel scrolling is handled by companion-scroll.js in capture phase,
+      // before Pixels/Phaser can preventDefault the event for camera zoom.
 
       // ── Event listeners ──────────────────────────────────────────────────
       panel.querySelector('#px-pin-btn').addEventListener('click', showWhatWasDoing);
@@ -3468,6 +3466,7 @@
       box.style.top = Math.round(dock.top) + 'px';
       box.style.width = Math.round(dock.width) + 'px';
       box.style.height = Math.round(dock.height) + 'px';
+      box.style.maxHeight = Math.round(dock.height) + 'px';
       box.dataset.dockMode = dock.mode;
     }
 
