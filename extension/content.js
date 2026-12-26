@@ -736,7 +736,7 @@
           left: 50%;
           transform: translateX(-50%);
           max-height: min(340px, calc(100vh - 168px)); /* fallback; JS overrides per-frame */
-          overflow: hidden; /* enforce max-height so #px-messages can scroll */
+          overflow: visible; /* menu pop-out can extend; #px-messages still scrolls */
         }
         #px-companion-panel.px-visible { display: flex; }
 
@@ -838,6 +838,45 @@
         }
         #px-dismiss-all-btn:hover { background: #ffe0e0; border-color: #c44; box-shadow: 2px 2px 0 #c44; }
         #px-close-btn:hover { background: #f0e6d4; }
+        #px-companion-name {
+          display: flex; align-items: center; gap: 6px;
+          color: #fffaf2; font-size: var(--px-font-title);
+          text-shadow: 1px 1px 0 #222;
+        }
+        .px-name-dot {
+          width: 10px; height: 10px; border-radius: 50%;
+          background: #C6F432; border: 2px solid #222; flex-shrink: 0;
+        }
+        #px-menu-wrap { position: relative; }
+        #px-menu-btn { min-width: 64px; }
+        #px-menu-popout {
+          display: none;
+          position: absolute;
+          right: 0;
+          top: calc(100% + 2px);
+          width: min(280px, 84vw);
+          padding: 10px 8px 8px;
+          background: var(--px-surface);
+          border: 2px solid #222;
+          border-radius: 10px;
+          box-shadow: 3px 3px 0 #222;
+          z-index: 5;
+          flex-direction: column;
+          gap: 8px;
+        }
+        #px-menu-popout::before {
+          content: '';
+          position: absolute;
+          left: 0; right: 0; top: -10px; height: 10px;
+        }
+        #px-menu-wrap.px-menu-open #px-menu-popout,
+        #px-menu-popout.px-menu-open { display: flex; }
+        #px-menu-popout #px-persona-row,
+        #px-menu-popout #px-verbosity-row,
+        #px-menu-popout #px-menu-actions {
+          display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+        }
+        #px-menu-popout .px-verb-label { color: #222; text-shadow: none; }
         #px-premium-btn {
           background: rgba(98,42,255,0.08);
           border-color: rgba(98,42,255,0.5);
@@ -1649,25 +1688,33 @@
       panel.id = 'px-companion-panel';
       panel.innerHTML = `
         <div id="px-dismiss-row">
-          <div id="px-persona-row">
-            <button class="px-persona-tab${p === 'pixin' ? ' px-persona-tab-active' : ''}" data-persona="pixin">Pixin</button>
-            <button class="px-persona-tab${p === 'goat'  ? ' px-persona-tab-active' : ''}" data-persona="goat">Royagi</button>
-            <button class="px-persona-tab${p === 'cat'   ? ' px-persona-tab-active' : ''}" data-persona="cat">Nyanko</button>
-            <button class="px-hdr-btn" id="px-premium-btn" title="Premium companions">★</button>
-          </div>
+          <div id="px-companion-name"><span class="px-name-dot"></span><span id="px-companion-name-label">${p === 'goat' ? 'Royagi' : p === 'cat' ? 'Nyanko' : 'Pixin'}</span></div>
           <div id="px-header-right">
-            <button class="px-hdr-btn" id="px-taskboard-btn" title="Taskboard orders">Tasks</button>
-            <button class="px-hdr-btn" id="px-storage-btn" title="Storage">📦</button>
-            <button class="px-hdr-btn" id="px-diary-btn">Diary</button>
+            <div id="px-menu-wrap">
+              <button class="px-hdr-btn" id="px-menu-btn" title="Companion menu" aria-haspopup="true" aria-expanded="false">☰ Menu</button>
+              <div id="px-menu-popout" role="menu">
+                <div id="px-persona-row">
+                  <button class="px-persona-tab${p === 'pixin' ? ' px-persona-tab-active' : ''}" data-persona="pixin">Pixin</button>
+                  <button class="px-persona-tab${p === 'goat'  ? ' px-persona-tab-active' : ''}" data-persona="goat">Royagi</button>
+                  <button class="px-persona-tab${p === 'cat'   ? ' px-persona-tab-active' : ''}" data-persona="cat">Nyanko</button>
+                </div>
+                <div id="px-verbosity-row" title="How talkative your companion is">
+                  <span class="px-verb-label">Talk</span>
+                  <button class="px-verb-tab${currentVerbosity === 'quiet' ? ' px-verb-tab-active' : ''}" data-verbosity="quiet">Quiet</button>
+                  <button class="px-verb-tab${currentVerbosity === 'normal' ? ' px-verb-tab-active' : ''}" data-verbosity="normal">Normal</button>
+                  <button class="px-verb-tab${currentVerbosity === 'chatty' ? ' px-verb-tab-active' : ''}" data-verbosity="chatty">Chatty</button>
+                </div>
+                <div id="px-menu-actions">
+                  <button class="px-hdr-btn" id="px-taskboard-btn" title="Taskboard orders">Tasks</button>
+                  <button class="px-hdr-btn" id="px-storage-btn" title="Storage">Storage</button>
+                  <button class="px-hdr-btn" id="px-diary-btn">Diary</button>
+                  <button class="px-hdr-btn" id="px-premium-btn" title="Premium companions">★</button>
+                  <button class="px-hdr-btn" id="px-dismiss-all-btn">Dismiss</button>
+                </div>
+              </div>
+            </div>
             <button class="px-hdr-btn" id="px-close-btn" title="Close panel">×</button>
-            <button class="px-hdr-btn" id="px-dismiss-all-btn">Dismiss</button>
           </div>
-        </div>
-        <div id="px-verbosity-row" title="How talkative your companion is">
-          <span class="px-verb-label">Talk</span>
-          <button class="px-verb-tab${currentVerbosity === 'quiet' ? ' px-verb-tab-active' : ''}" data-verbosity="quiet">Quiet</button>
-          <button class="px-verb-tab${currentVerbosity === 'normal' ? ' px-verb-tab-active' : ''}" data-verbosity="normal">Normal</button>
-          <button class="px-verb-tab${currentVerbosity === 'chatty' ? ' px-verb-tab-active' : ''}" data-verbosity="chatty">Chatty</button>
         </div>
         <div id="px-taskboard-drawer" aria-label="Taskboard orders">
           <div class="px-tb-title">Taskboard</div>
@@ -1854,12 +1901,13 @@
       panel.querySelector('#px-pin-btn').addEventListener('click', showWhatWasDoing);
       toggle.addEventListener('click', handleToriiClick);
       floatSprite.addEventListener('click', togglePanel);
-      panel.querySelector('#px-dismiss-all-btn').addEventListener('click', fullDismiss);
+      panel.querySelector('#px-dismiss-all-btn').addEventListener('click', () => { closeCompanionMenu(); fullDismiss(); });
       panel.querySelector('#px-close-btn').addEventListener('click', closePanel);
-      panel.querySelector('#px-storage-btn').addEventListener('click', openStorageModal);
-      panel.querySelector('#px-taskboard-btn').addEventListener('click', toggleTaskboardDrawer);
-      panel.querySelector('#px-diary-btn').addEventListener('click', openNotebook);
-      panel.querySelector('#px-premium-btn').addEventListener('click', togglePremiumModal);
+      panel.querySelector('#px-storage-btn').addEventListener('click', () => { closeCompanionMenu(); openStorageModal(); });
+      panel.querySelector('#px-taskboard-btn').addEventListener('click', () => { closeCompanionMenu(); toggleTaskboardDrawer(); });
+      panel.querySelector('#px-diary-btn').addEventListener('click', () => { closeCompanionMenu(); openNotebook(); });
+      panel.querySelector('#px-premium-btn').addEventListener('click', () => { closeCompanionMenu(); togglePremiumModal(); });
+      wireCompanionMenu(panel);
       panel.querySelector('#px-send').onclick = () => isBusy ? _stopMessage(_pendingQuestion) : sendMessage();
 
       // Persona picker — delegate from the row container
@@ -1892,6 +1940,11 @@
         if (e.key === 'Escape' && storageOpen) {
           e.stopPropagation();
           closeStorageModal();
+          return;
+        }
+        if (e.key === 'Escape' && menuState.open) {
+          e.stopPropagation();
+          closeCompanionMenu();
         }
       }, true);
     }
@@ -1997,6 +2050,7 @@
 
     function closePanel() {
       isOpen = false;
+      closeCompanionMenu();
       document.getElementById('px-companion-panel')?.classList.remove('px-visible');
       document.getElementById('px-companion-toggle')?.classList.remove('px-open');
       // Float sprite was already visible and continues to be — no change needed.
@@ -2029,12 +2083,68 @@
       document.querySelectorAll('.px-persona-tab').forEach(btn => {
         btn.classList.toggle('px-persona-tab-active', btn.dataset.persona === p);
       });
+      const nameLabel = document.getElementById('px-companion-name-label');
+      if (nameLabel) nameLabel.textContent = p === 'goat' ? 'Royagi' : p === 'cat' ? 'Nyanko' : 'Pixin';
 
       savePersona(p);
 
       // Switching to a different persona while the panel is open immediately
       // triggers that persona's intro (or a casual greeting if already seen).
       if (isOpen && p !== prev) maybeShowGreeting();
+    }
+
+    let menuState = { open: false, pinned: false };
+    let menuCloseTimer = null;
+
+    function applyMenuState() {
+      const wrap = document.getElementById('px-menu-wrap');
+      const pop = document.getElementById('px-menu-popout');
+      const btn = document.getElementById('px-menu-btn');
+      if (wrap) wrap.classList.toggle('px-menu-open', menuState.open);
+      if (pop) pop.classList.toggle('px-menu-open', menuState.open);
+      if (btn) btn.setAttribute('aria-expanded', menuState.open ? 'true' : 'false');
+    }
+
+    function setMenuEvent(event) {
+      const api = window.PxCompanionLayout;
+      menuState = (api && typeof api.nextMenuState === 'function')
+        ? api.nextMenuState(menuState, event)
+        : menuState;
+      applyMenuState();
+    }
+
+    function closeCompanionMenu() {
+      clearTimeout(menuCloseTimer);
+      menuCloseTimer = null;
+      setMenuEvent('item');
+    }
+
+    function wireCompanionMenu(panel) {
+      const wrap = panel.querySelector('#px-menu-wrap');
+      const btn = panel.querySelector('#px-menu-btn');
+      if (!wrap || !btn) return;
+      const openHover = () => {
+        clearTimeout(menuCloseTimer);
+        menuCloseTimer = null;
+        setMenuEvent('hover-enter');
+      };
+      const leaveHover = () => {
+        clearTimeout(menuCloseTimer);
+        menuCloseTimer = setTimeout(() => setMenuEvent('hover-leave'), 180);
+      };
+      wrap.addEventListener('mouseenter', openHover);
+      wrap.addEventListener('mouseleave', leaveHover);
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimeout(menuCloseTimer);
+        setMenuEvent('click-toggle');
+      });
+      document.addEventListener('click', (e) => {
+        if (!menuState.open || !menuState.pinned) return;
+        if (wrap.contains(e.target)) return;
+        setMenuEvent('outside');
+      });
     }
 
     function setVerbosity(v) {

@@ -83,6 +83,36 @@
     return Math.max(8, vw - width - 8);
   }
 
+  /**
+   * Hover/click menu state machine.
+   * state: { open, pinned }
+   * event: hover-enter | hover-leave | click-toggle | outside | escape | item
+   */
+  function nextMenuState(state, event) {
+    const cur = { open: !!(state && state.open), pinned: !!(state && state.pinned) };
+    if (event === 'hover-enter') return { open: true, pinned: cur.pinned };
+    if (event === 'hover-leave') return cur.pinned ? cur : { open: false, pinned: false };
+    if (event === 'click-toggle') {
+      if (cur.open && cur.pinned) return { open: false, pinned: false };
+      return { open: true, pinned: true };
+    }
+    if (event === 'outside' || event === 'escape' || event === 'item') {
+      return { open: false, pinned: false };
+    }
+    return cur;
+  }
+
+  function menuPopoutBox(panelRect, viewport) {
+    const vw = viewport && viewport.width ? viewport.width : 1280;
+    const panel = panelRect && panelRect.width
+      ? panelRect
+      : { left: tuckPanelToSide(PANEL_WIDTH, vw), top: 80, width: PANEL_WIDTH, height: 280 };
+    const width = Math.min(panel.width, 280);
+    let left = panel.left + panel.width - width;
+    left = Math.max(8, Math.min(vw - width - 8, left));
+    return { left, top: panel.top + 36, width, rightAligned: true };
+  }
+
   return {
     AVATAR_WORLD_H,
     LAYOUT_H,
@@ -96,5 +126,7 @@
     pinCompanionToSide,
     slimPanelWidth,
     tuckPanelToSide,
+    nextMenuState,
+    menuPopoutBox,
   };
 });

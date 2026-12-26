@@ -170,6 +170,20 @@ test('companion chat panel default size is compact', () => {
   assert.ok(contentJs.includes('id="px-send"'));
 });
 
+test('chat header is a compact Menu pop-out while chatting', () => {
+  assert.ok(contentJs.includes('id="px-menu-btn"'));
+  assert.ok(contentJs.includes('id="px-menu-popout"'));
+  assert.ok(contentJs.includes('id="px-companion-name"'));
+  assert.ok(contentJs.includes('☰ Menu'));
+  assert.ok(contentJs.includes('wireCompanionMenu'));
+  assert.ok(contentJs.includes('nextMenuState'));
+  assert.ok(contentJs.includes('id="px-close-btn"'));
+  assert.ok(contentJs.includes('data-persona="pixin"'));
+  assert.ok(contentJs.includes('data-verbosity="quiet"'));
+  assert.ok(contentJs.includes('id="px-storage-btn"'));
+  assert.ok(contentJs.includes('id="px-taskboard-btn"'));
+});
+
 test('Taskboard drawer and Marketplace click-to-filter are present', () => {
   assert.ok(contentJs.includes('id="px-taskboard-btn"'));
   assert.ok(contentJs.includes('id="px-taskboard-drawer"'));

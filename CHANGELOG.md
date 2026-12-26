@@ -28,6 +28,9 @@ On laptop and medium screens, Storage and Tasks overlay the chat panel. Side-by-
 **Clearer companion type**
 Header tabs, chat, Storage, and Tasks share one type scale: 11 px meta, 12 px buttons, 13 px body, 14 px titles, with 28 px tap targets.
 
+**Menu pop-out while chatting**
+The chat header now shows only the companion name, a Menu button, and close. Hover or click Menu to open persona, talkativeness, Storage, Tasks, Diary, Premium, and Dismiss.
+
 ---
 ## v0.3.4 — 24 December 2026
 
