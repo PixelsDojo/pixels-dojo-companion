@@ -74,7 +74,9 @@ test('companion stays side-pinned away from the center avatar', () => {
   );
   assert.ok(pinned.cx > 1366 * 0.62, 'Pixin should stay on the side of the screen');
   assert.ok(Math.abs(pinned.cx - 683) > 200, 'Pixin should not sit on top of the player avatar');
-  assert.strictEqual(pinned.cx, 683 + 480);
+  const panelLeft = layout.tuckPanelToSide(layout.slimPanelWidth(1366), 1366);
+  assert.strictEqual(pinned.cx, panelLeft + layout.SPRITE_PANEL_INSET);
+  assert.ok(pinned.cx < 683 + 480, 'Pixin should stand closer to the player than the old 480px pin');
   assert.strictEqual(metrics.visH, 48);
 });
 
@@ -99,6 +101,11 @@ test('open chat hides the Torii launcher so it cannot cover the input', () => {
   const panel = { left: 1058, top: 400, right: 1354, bottom: 700 };
   const torii = { left: 1300, top: 640, right: 1350, bottom: 690 };
   assert.strictEqual(layout.toriiOverlapsPanel(torii, panel), true);
+});
+
+test('Torii arch and Pixin are mutually exclusive', () => {
+  assert.strictEqual(layout.toriiShouldHide(false), false, 'Torii shows only when Pixin is dismissed');
+  assert.strictEqual(layout.toriiShouldHide(true), true, 'Torii hides whenever Pixin is on screen');
 });
 
 test('canvas CSS size is part of the world-to-screen ratio', () => {
@@ -197,6 +204,8 @@ test('raised side pin stays on the grass, above the cliff, and clear of the avat
   assert.ok(layout.SIDE_PIN_Y >= 80 && layout.SIDE_PIN_Y <= 120);
   assert.ok(pinned.cx > vw * 0.62, 'Pixin should stay on the right side');
   assert.ok(Math.abs(pinned.cx - 683) > 200, 'Pixin should not sit on the center avatar');
+  assert.strictEqual(pinned.cx, pinned.panelLeft + layout.SPRITE_PANEL_INSET);
+  assert.ok(pinned.alignedToPanelLeft);
   assert.ok(pinned.bottom <= vh - 100, 'feet should stay well above the bottom cliff');
   assert.ok(pinned.bottom <= vh - clearance);
   assert.ok(pinned.bottom < vh - 16, 'old vh-16 cliff pin must not come back');
@@ -221,6 +230,7 @@ test('chat panel stays inside the viewport and below the HUD with the raised spr
   assert.ok(panel.right <= 1366 - 12);
   assert.ok(panel.top >= layout.HUD_TOP_SAFE);
   assert.ok(panel.bottom <= pinned.bottom - metrics.visH);
+  assert.ok(pinned.cx >= panel.left && pinned.cx <= panel.left + 32, 'sprite centre should sit on the bubble left edge');
 });
 
 console.log('\n' + (passed + failed) + ' tests: ' + passed + ' passed, ' + failed + ' failed.');

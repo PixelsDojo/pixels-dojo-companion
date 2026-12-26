@@ -17,6 +17,9 @@
   // gently below-right so he stands on the playable grass instead of the cliff.
   const SIDE_PIN_X = 480;
   const SIDE_PIN_Y = 100;
+  // Sprite centre sits this far in from the speech bubble's left edge.
+  const SPRITE_PANEL_INSET = 24;
+  const PLAYER_CLEAR_PX = 120;
   const BOTTOM_CLEARANCE_PX = 120;
   const BOTTOM_CLEARANCE_FRAC = 0.18;
   const PANEL_WIDTH = 296;
@@ -114,10 +117,27 @@
   }
 
   /**
-   * Pin the companion to the right side of the screen, about 480 px right and
-   * 100 px below the camera-centered player, scaled by the live zoom factor.
-   * The feet stay at least 120 px (or 18% of the viewport) above the bottom
-   * so he stands on the map grass, clear of the cliff and the center avatar.
+   * Horizontal centre for the companion: lined up with the left edge of the
+   * right-tucked speech bubble, and kept clear of the center player avatar.
+   */
+  function spriteCenterBesidePanel(panelLeft, visW, viewport, playerX) {
+    const vw = viewport && viewport.width ? viewport.width : 1280;
+    const width = visW || 36;
+    const margin = 16;
+    const left = typeof panelLeft === 'number' ? panelLeft : tuckPanelToSide(slimPanelWidth(vw), vw);
+    const desired = left + SPRITE_PANEL_INSET;
+    const sx = typeof playerX === 'number' ? playerX : vw / 2;
+    const clearOfPlayer = sx + PLAYER_CLEAR_PX;
+    const cx = Math.max(width / 2 + margin, Math.min(vw - width / 2 - margin, Math.max(desired, clearOfPlayer)));
+    return cx;
+  }
+
+  /**
+   * Pin the companion beside the right-tucked speech bubble, about 100 px
+   * below the camera-centered player. His centre lines up with the bubble's
+   * left edge so he stands slightly closer to the player, while the bubble
+   * and menu stay on the right. Feet stay at least 120 px (or 18% of the
+   * viewport) above the bottom so he stands on the map grass.
    */
   function pinCompanionToSide(screen, zoomFactor, metrics, viewport) {
     const k = positive(zoomFactor) ? zoomFactor : 1;
@@ -128,7 +148,8 @@
     const margin = 16;
     const sx = screen && typeof screen.x === 'number' ? screen.x : vw / 2;
     const sy = screen && typeof screen.y === 'number' ? screen.y : vh * 0.45;
-    const cx = Math.max(visW / 2 + margin, Math.min(vw - visW / 2 - margin, sx + SIDE_PIN_X * k));
+    const panelLeft = tuckPanelToSide(slimPanelWidth(vw), vw);
+    const cx = spriteCenterBesidePanel(panelLeft, visW, { width: vw, height: vh }, sx);
     const clearance = bottomClearance(vh);
     const maxBottom = Math.max(visH + margin, vh - clearance);
     const desired = sy + SIDE_PIN_Y * k;
@@ -139,9 +160,16 @@
       visW,
       visH,
       clearance,
+      panelLeft,
       sidePinned: cx > vw * 0.62,
+      alignedToPanelLeft: Math.abs(cx - (panelLeft + SPRITE_PANEL_INSET)) <= 2 || cx >= sx + PLAYER_CLEAR_PX,
       aboveCliff: bottom <= vh - Math.min(clearance, vh - visH - margin),
     };
+  }
+
+  /** Torii arch and the companion sprite are mutually exclusive. */
+  function toriiShouldHide(spriteShown) {
+    return !!spriteShown;
   }
 
   function slimPanelWidth(viewportWidth) {
@@ -244,6 +272,8 @@
     MAX_VIS_H,
     SIDE_PIN_X,
     SIDE_PIN_Y,
+    SPRITE_PANEL_INSET,
+    PLAYER_CLEAR_PX,
     BOTTOM_CLEARANCE_PX,
     BOTTOM_CLEARANCE_FRAC,
     PANEL_WIDTH,
@@ -253,6 +283,8 @@
     cssPerWorldUnit,
     companionSpriteMetrics,
     pinCompanionToSide,
+    spriteCenterBesidePanel,
+    toriiShouldHide,
     bottomClearance,
     slimPanelWidth,
     tuckPanelToSide,

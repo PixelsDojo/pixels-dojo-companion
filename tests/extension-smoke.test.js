@@ -159,8 +159,13 @@ test('network hooks chain and re-wrap instead of capturing fetch once', () => {
 test('companion chat panel default size is compact', () => {
   assert.ok(contentJs.includes('width: min(296px, calc(100vw - 24px))'), 'panel width should stay slim and side-tucked');
   assert.ok(contentJs.includes('clampPanelToViewport'), 'panel should clamp inside the viewport');
-  assert.ok(contentJs.includes('px-chat-open'), 'Torii launcher should hide while chat is open');
-  assert.ok(contentJs.includes('--px-font-body-family'), 'message body should use a compact readable font');
+  assert.ok(contentJs.includes('px-sprite-shown'), 'Torii launcher should hide whenever Pixin is visible');
+  assert.ok(contentJs.includes('syncToriiVisibility'), 'Torii visibility should follow spriteShown');
+  assert.ok(contentJs.includes('toriiShouldHide'), 'Torii and Pixin should be mutually exclusive');
+  assert.ok(contentJs.includes("'Depixel Klein'"), 'companion UI should use Pixels Depixel Klein');
+  assert.ok(!contentJs.includes('Press Start 2P'), 'companion UI should not use wide Press Start 2P');
+  assert.ok(contentJs.includes('--px-font-body-family'), 'message body should use the companion font stack');
+  assert.ok(contentJs.includes('SPRITE_PANEL_INSET') || contentJs.includes('panelLeft + 24'), 'sprite should align to the speech bubble left edge');
   assert.ok(contentJs.includes('pinCompanionToSide'), 'sprite should stay side-pinned');
   assert.ok(injectedJs.includes('cameraWidth'), 'cameraFrame should include Phaser camera width');
   assert.ok(injectedJs.includes('playerDisplayHeight'), 'cameraFrame should include live avatar height');

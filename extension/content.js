@@ -518,7 +518,7 @@
         return window.PxCompanionLayout.companionSpriteMetrics(cam, rect, zoomFactor);
       }
       const ks = sizeFactor();
-      return { visW: 36 * ks, visH: 48 * ks, scale: 0.75 * ks, offsetX: 480, offsetY: 100, cssPerWorld: ks };
+      return { visW: 36 * ks, visH: 48 * ks, scale: 0.75 * ks, offsetX: 24, offsetY: 100, cssPerWorld: ks };
     }
 
     // Where Pixin was drawn this frame (screen px), shared with the panel so the
@@ -685,7 +685,8 @@
           box-shadow: 0 0 0 3px ${ACCENT_LIME}77, 0 2px 10px rgba(0,0,0,0.45);
           animation: none;
         }
-        #px-companion-toggle.px-chat-open {
+        #px-companion-toggle.px-chat-open,
+        #px-companion-toggle.px-sprite-shown {
           display: none !important;
         }
         #px-companion-toggle img {
@@ -730,7 +731,7 @@
           --px-font-ui: 12px;
           --px-font-body: 13px;
           --px-font-title: 14px;
-          --px-font-body-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+          --px-font-body-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
           --px-radius: 8px;
           --px-surface: #fffaf2;
           --px-ink: #222;
@@ -739,7 +740,8 @@
           display: none;
           flex-direction: column;
           align-items: stretch;
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
           bottom: 200px;
           left: 50%;
           transform: translateX(-50%);
@@ -917,9 +919,10 @@
           padding: 18px 20px;
           max-width: 300px;
           width: calc(100vw - 40px);
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
-          font-size: 9px;
-          line-height: 1.7;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
+          font-size: 13px;
+          line-height: 1.45;
           position: relative;
         }
         #px-premium-modal-close {
@@ -937,7 +940,7 @@
         }
         #px-premium-modal-close:hover { color: #622aff; }
         #px-premium-modal h3 {
-          font-size: 9px;
+          font-size: 14px;
           margin: 0 0 10px;
           color: rgba(98,42,255,0.9);
         }
@@ -953,7 +956,7 @@
           border-radius: 6px;
           padding: 4px 8px;
           color: rgba(98,42,255,0.9);
-          font-size: 8px;
+          font-size: 12px;
         }
 
         /* ── Messages scroll area ───────────────────────────────────────── */
@@ -1040,7 +1043,7 @@
         /* Lives outside #px-messages so it is never clipped by overflow.    */
         #px-panel-tail {
           align-self: flex-start;
-          margin-left: 20px;
+          margin-left: 17px;
           margin-top: -2px;
           flex-shrink: 0;
           width: 0;
@@ -1215,8 +1218,9 @@
           max-height: calc(100vh - 40px);
           display: flex;
           flex-direction: column;
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
-          font-size: 9px;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
+          font-size: 13px;
           overflow: hidden;
         }
         #px-nb-header {
@@ -1234,7 +1238,7 @@
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 8px;
+          font-size: 12px;
           cursor: pointer;
           padding: 4px 10px;
           box-shadow: 2px 2px 0 #222;
@@ -1272,10 +1276,10 @@
           flex-direction: column;
           gap: 4px;
         }
-        .px-nb-diary-date { font-size: 8px; color: rgba(98,42,255,0.8); margin-bottom: 2px; }
-        .px-nb-diary-text { font-size: 8px; line-height: 1.7; color: #333; white-space: pre-line; }
+        .px-nb-diary-date { font-size: 12px; color: rgba(98,42,255,0.8); margin-bottom: 2px; }
+        .px-nb-diary-text { font-size: 12px; line-height: 1.7; color: #333; white-space: pre-line; }
         .px-nb-diary-rows { display: flex; flex-direction: column; gap: 3px; }
-        .px-nb-diary-row  { display: flex; align-items: center; gap: 4px; font-size: 7px; line-height: 1.4; }
+        .px-nb-diary-row  { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.4; }
         .px-nb-diary-icon { width: 12px; height: 12px; object-fit: contain; image-rendering: pixelated; flex-shrink: 0; }
         .px-nb-diary-gain { color: #1a7a1a; font-weight: bold; }
         .px-nb-diary-loss { color: #c0392b; font-weight: bold; }
@@ -1294,65 +1298,65 @@
         }
         .px-xp-header {
           display: flex; align-items: center; justify-content: space-between;
-          font-size: 9px; color: rgba(30,90,180,0.9);
+          font-size: 13px; color: rgba(30,90,180,0.9);
           border-bottom: 1.5px solid rgba(30,90,180,0.25);
           padding-bottom: 4px; margin-bottom: 2px;
         }
         .px-xp-toggle {
-          font-size: 7px; color: rgba(98,42,255,0.8); cursor: pointer;
+          font-size: 12px; color: rgba(98,42,255,0.8); cursor: pointer;
           background: none; border: none; padding: 0; font-family: inherit;
           text-decoration: underline dotted;
         }
         .px-xp-row {
           display: flex; align-items: center; gap: 4px;
-          font-size: 7px; line-height: 1.4;
+          font-size: 12px; line-height: 1.4;
         }
         .px-xp-skill { color: #333; flex: 1; }
         .px-xp-gain  { color: #1a7a1a; font-weight: bold; margin-left: auto; }
-        .px-xp-lvlup { color: rgba(98,42,255,0.85); font-size: 7px; }
+        .px-xp-lvlup { color: rgba(98,42,255,0.85); font-size: 12px; }
         .px-xp-total {
           display: flex; justify-content: space-between;
-          font-size: 7.5px; font-weight: bold; color: #444;
+          font-size: 12px; font-weight: bold; color: #444;
           border-top: 1px solid #cce0f5; padding-top: 3px; margin-top: 2px;
         }
         .px-nb-pag-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
         .px-nb-pag-btn {
           background: #fffaf2; border: 2px solid #222; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 7px;
+          color: #222; font-family: inherit; font-size: 12px;
           cursor: pointer; padding: 3px 6px; box-shadow: 2px 2px 0 #222;
         }
         .px-nb-pag-btn:hover { background: #f0e6d4; }
-        .px-nb-pag-info { font-size: 7px; color: #666; }
+        .px-nb-pag-info { font-size: 12px; color: #666; }
         .px-nb-section { display: flex; flex-direction: column; gap: 6px; }
         .px-nb-section-header {
-          font-size: 9px; color: rgba(98,42,255,0.9);
+          font-size: 13px; color: rgba(98,42,255,0.9);
           border-bottom: 1.5px solid rgba(98,42,255,0.3);
           padding-bottom: 4px;
         }
         .px-nb-subsection-header {
-          font-size: 8px; color: #555; margin-top: 4px;
+          font-size: 12px; color: #555; margin-top: 4px;
           display: flex; align-items: center; gap: 6px;
         }
-        .px-nb-empty { font-size: 8px; color: rgba(0,0,0,0.4); font-style: italic; padding: 3px 0; }
-        .px-nb-loading { font-size: 8px; color: rgba(0,0,0,0.35); padding: 3px 0; }
+        .px-nb-empty { font-size: 12px; color: rgba(0,0,0,0.4); font-style: italic; padding: 3px 0; }
+        .px-nb-loading { font-size: 12px; color: rgba(0,0,0,0.35); padding: 3px 0; }
         .px-nb-goal-item { display: flex; align-items: center; gap: 6px; }
         .px-nb-goal-check { flex-shrink: 0; cursor: pointer; width: 12px; height: 12px; }
-        .px-nb-goal-text { flex: 1; font-size: 8px; line-height: 1.5; word-break: break-word; }
+        .px-nb-goal-text { flex: 1; font-size: 12px; line-height: 1.5; word-break: break-word; }
         .px-nb-goal-done { text-decoration: line-through; opacity: 0.5; }
         .px-nb-timer-item { display: flex; align-items: center; gap: 6px; }
-        .px-nb-timer-label { flex: 1; font-size: 8px; word-break: break-word; }
+        .px-nb-timer-label { flex: 1; font-size: 12px; word-break: break-word; }
         .px-nb-timer-countdown {
-          font-size: 7px; color: rgba(98,42,255,0.8);
+          font-size: 12px; color: rgba(98,42,255,0.8);
           white-space: nowrap; flex-shrink: 0;
         }
         .px-nb-shopping-item { display: flex; align-items: center; gap: 6px; }
-        .px-nb-shopping-text { flex: 1; font-size: 8px; word-break: break-word; }
-        .px-nb-totals-header { font-size: 7px; color: #555; margin-top: 4px; margin-bottom: 2px; }
-        .px-nb-total-row { font-size: 8px; padding: 1px 0; }
+        .px-nb-shopping-text { flex: 1; font-size: 12px; word-break: break-word; }
+        .px-nb-totals-header { font-size: 12px; color: #555; margin-top: 4px; margin-bottom: 2px; }
+        .px-nb-total-row { font-size: 12px; padding: 1px 0; }
         .px-nb-add-row { display: flex; gap: 4px; align-items: center; }
         .px-nb-input {
           flex: 1; background: #fffaf2; border: 2px solid #222; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 8px; padding: 4px 6px;
+          color: #222; font-family: inherit; font-size: 12px; padding: 4px 6px;
           outline: none; box-sizing: border-box; box-shadow: 2px 2px 0 #222; min-width: 0;
         }
         .px-nb-input:focus { border-color: rgba(98,42,255,0.8); box-shadow: 2px 2px 0 rgba(98,42,255,0.6); }
@@ -1360,7 +1364,7 @@
         .px-nb-add-btn {
           background: rgba(98,42,255,0.1); border: 2px solid rgba(98,42,255,0.7);
           border-radius: 6px; color: rgba(98,42,255,0.9); font-family: inherit;
-          font-size: 7px; cursor: pointer; padding: 4px 8px;
+          font-size: 12px; cursor: pointer; padding: 4px 8px;
           box-shadow: 2px 2px 0 rgba(98,42,255,0.3); flex-shrink: 0; white-space: nowrap;
         }
         .px-nb-add-btn:hover { background: rgba(98,42,255,0.2); }
@@ -1372,7 +1376,7 @@
         .px-nb-calc-btn {
           background: rgba(98,42,255,0.08); border: 1.5px solid rgba(98,42,255,0.4);
           border-radius: 4px; color: rgba(98,42,255,0.8); font-family: inherit;
-          font-size: 7px; cursor: pointer; padding: 2px 6px; line-height: 1;
+          font-size: 12px; cursor: pointer; padding: 2px 6px; line-height: 1;
         }
         .px-nb-calc-btn:hover { background: rgba(98,42,255,0.18); }
 
@@ -1514,7 +1518,8 @@
           background: #fffaf2; border: 2px solid #222; border-radius: 12px;
           box-shadow: 4px 4px 0 #222; width: min(296px, 84vw);
           max-height: min(420px, calc(100vh - 96px)); display: flex; flex-direction: column;
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
           font-size: 13px; overflow: hidden;
           position: fixed; pointer-events: auto;
           --px-font-meta: 11px;
@@ -2037,10 +2042,22 @@
     // First click (spriteShown === false): reveal the float sprite, open the panel,
     // and trigger the greeting flow via maybeShowGreeting().
     // Subsequent clicks: open (+ greet) if closed, close if already open.
+    function syncToriiVisibility() {
+      const toggle = document.getElementById('px-companion-toggle');
+      if (!toggle) return;
+      const hide = (window.PxCompanionLayout && typeof window.PxCompanionLayout.toriiShouldHide === 'function')
+        ? window.PxCompanionLayout.toriiShouldHide(spriteShown)
+        : spriteShown;
+      toggle.classList.toggle('px-sprite-shown', hide);
+      toggle.classList.toggle('px-chat-open', hide);
+      toggle.style.display = hide ? 'none' : '';
+    }
+
     function handleToriiClick() {
       if (!spriteShown) {
         spriteShown = true;
         document.getElementById('px-float-sprite')?.classList.add('px-float-visible');
+        syncToriiVisibility();
         openPanel();
         maybeShowGreeting();
       } else if (!isOpen) {
@@ -2059,7 +2076,7 @@
       isOpen = true;
       document.getElementById('px-companion-panel')?.classList.add('px-visible');
       document.getElementById('px-companion-toggle')?.classList.add('px-open');
-      document.getElementById('px-companion-toggle')?.classList.add('px-chat-open');
+      syncToriiVisibility();
       // Float sprite stays visible beneath the panel — no hide/show here.
       const input = document.getElementById('px-input');
       if (input) input.focus();
@@ -2070,8 +2087,8 @@
       closeCompanionMenu();
       document.getElementById('px-companion-panel')?.classList.remove('px-visible');
       document.getElementById('px-companion-toggle')?.classList.remove('px-open');
-      document.getElementById('px-companion-toggle')?.classList.remove('px-chat-open');
-      // Float sprite was already visible and continues to be — no change needed.
+      // Closing chat leaves Pixin on screen, so the Torii arch stays hidden.
+      syncToriiVisibility();
     }
 
     // Full reset to torii-only state: hides sprite, resets activation flag.
@@ -2080,6 +2097,7 @@
       spriteShown = false;
       document.getElementById('px-float-sprite')?.classList.remove('px-float-visible');
       closePanel();
+      syncToriiVisibility();
     }
 
     // ---- Persona switching ---------------------------------------------------
@@ -2292,8 +2310,8 @@
 
       // Layout box 48×64. Scale from camera zoom × canvas/camera CSS ratio, and
       // from the live player display height when the scene reports one.
-      // Placement stays side-pinned: 480 px right / 100 px below the player,
-      // clamped above the bottom cliff so he stands on the map grass.
+      // Placement lines Pixin's centre up with the left edge of the right-tucked
+      // speech bubble, 100 px below the player, clamped above the cliff.
       const k = stepZoomFactor(cam);
       const metrics = spriteMetrics(cam);
       const pinned = (window.PxCompanionLayout && typeof window.PxCompanionLayout.pinCompanionToSide === 'function')
@@ -2301,7 +2319,10 @@
         : null;
       const visW = metrics.visW, visH = metrics.visH;
       const margin = 16;
-      const cx     = pinned ? pinned.cx : Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + 480 * k));
+      const panelLeft = (window.PxCompanionLayout && window.PxCompanionLayout.tuckPanelToSide)
+        ? window.PxCompanionLayout.tuckPanelToSide(window.PxCompanionLayout.slimPanelWidth(window.innerWidth), window.innerWidth)
+        : Math.max(12, window.innerWidth - 296 - 12);
+      const cx     = pinned ? pinned.cx : Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, Math.max(panelLeft + 24, screen.x + 120)));
       const clearance = Math.max(120, Math.round(window.innerHeight * 0.18));
       const bottom = pinned ? pinned.bottom : Math.max(visH + margin, Math.min(window.innerHeight - clearance, screen.y + 100 * k));
       el.style.setProperty('--px-s', metrics.scale.toFixed(4));
@@ -2350,6 +2371,13 @@
       panel.style.width  = Math.round(clamped.width) + 'px';
       panel.style.right  = 'auto';
       panel.style.bottom = clampedBottom + 'px';
+
+      // Tail points down at the left side, above Pixin's head.
+      const tail = document.getElementById('px-panel-tail');
+      if (tail && spriteCentreX != null) {
+        const tailLeft = Math.max(10, Math.min(clamped.width - 28, spriteCentreX - clamped.left - 7));
+        tail.style.marginLeft = Math.round(tailLeft) + 'px';
+      }
 
       // Keep the compact panel below the game HUD (~72 px) and let #px-messages scroll.
       // The raised sprite can lift the bubble, so max-height must yield before the
