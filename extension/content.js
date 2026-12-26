@@ -466,7 +466,7 @@
   // ---------------------------------------------------------------------------
   const companion = (() => {
     let latestPlayerContext = null;
-    let latestCameraFrame   = null; // {scrollX, scrollY, worldWidth, worldHeight, zoom}
+    let latestCameraFrame   = null; // {scrollX, scrollY, worldWidth, worldHeight, zoom, cameraWidth, cameraHeight, playerDisplayHeight}
 
     // ---- Map zoom ------------------------------------------------------------
     // The game's camera zoom (read-only, from injected.js). At BASE_ZOOM Pixin
@@ -514,10 +514,11 @@
       const canvas = document.querySelector('canvas');
       const rect = canvas ? canvas.getBoundingClientRect() : null;
       if (window.PxCompanionLayout && typeof window.PxCompanionLayout.companionSpriteMetrics === 'function') {
-        return window.PxCompanionLayout.companionSpriteMetrics(cam, rect);
+        // Pass the smoothed zoom so size eases with in-game zoom instead of jumping.
+        return window.PxCompanionLayout.companionSpriteMetrics(cam, rect, zoomFactor);
       }
       const ks = sizeFactor();
-      return { visW: 36 * ks, visH: 48 * ks, scale: 0.75 * ks, offsetX: 480, offsetY: 320, cssPerWorld: ks };
+      return { visW: 36 * ks, visH: 48 * ks, scale: 0.75 * ks, offsetX: 480, offsetY: 100, cssPerWorld: ks };
     }
 
     // Where Pixin was drawn this frame (screen px), shared with the panel so the
@@ -2289,9 +2290,10 @@
       const screen = worldToScreen(null, null, cam);
       if (!screen) return;
 
-      // Layout box 48×64. Scale so the companion matches a ~48-world-unit avatar
-      // using cameraFrame world size + canvas CSS pixels. Shrinks/grows with zoom.
-      // Placement stays side-pinned: 480 px right / 320 px below the player.
+      // Layout box 48×64. Scale from camera zoom × canvas/camera CSS ratio, and
+      // from the live player display height when the scene reports one.
+      // Placement stays side-pinned: 480 px right / 100 px below the player,
+      // clamped above the bottom cliff so he stands on the map grass.
       const k = stepZoomFactor(cam);
       const metrics = spriteMetrics(cam);
       const pinned = (window.PxCompanionLayout && typeof window.PxCompanionLayout.pinCompanionToSide === 'function')
@@ -2300,7 +2302,8 @@
       const visW = metrics.visW, visH = metrics.visH;
       const margin = 16;
       const cx     = pinned ? pinned.cx : Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + 480 * k));
-      const bottom = pinned ? pinned.bottom : Math.max(visH + margin, Math.min(window.innerHeight - margin, screen.y + 320 * k));
+      const clearance = Math.max(120, Math.round(window.innerHeight * 0.18));
+      const bottom = pinned ? pinned.bottom : Math.max(visH + margin, Math.min(window.innerHeight - clearance, screen.y + 100 * k));
       el.style.setProperty('--px-s', metrics.scale.toFixed(4));
       el.style.left = (cx - 24).toFixed(1) + 'px';
       el.style.top  = (bottom - 64).toFixed(1) + 'px';
@@ -2322,10 +2325,9 @@
       if (!screen) return;
 
       // The panel (speech bubbles) is NEVER scaled. It follows Pixin's head:
-      // sprite bottom = screen.y + 320·k, visual height = 64 · 2·ks, so
-      // visual top = screen.y + 320·k − 128·ks. Panel bottom sits 8 px above it.
-      // (At normal zoom this is the old screen.y + 184.)
-      // Uses the position updateFloatSprite() drew this frame.
+      // sprite bottom = screen.y + 100·k, clamped above the cliff. Panel bottom
+      // sits 8 px above the sprite head. Uses the position updateFloatSprite()
+      // drew this frame.
       const headY = spriteHeadY != null ? spriteHeadY : screen.y + 192;
       const panelBottom = window.innerHeight - (headY - 8);
 
@@ -2350,9 +2352,15 @@
       panel.style.bottom = clampedBottom + 'px';
 
       // Keep the compact panel below the game HUD (~72 px) and let #px-messages scroll.
+      // The raised sprite can lift the bubble, so max-height must yield before the
+      // panel top crosses the HUD. Never force 180 px if that would cover the HUD.
       const HUD_TOP_SAFE = 72;
       const availableHeight = window.innerHeight - clampedBottom - HUD_TOP_SAFE;
-      panel.style.maxHeight = Math.round(Math.max(180, Math.min(340, availableHeight))) + 'px';
+      const maxPanelH = Math.max(120, Math.min(340, availableHeight));
+      panel.style.maxHeight = Math.round(maxPanelH) + 'px';
+      if (availableHeight < 120) {
+        panel.style.bottom = Math.round(Math.max(10, window.innerHeight - HUD_TOP_SAFE - 120)) + 'px';
+      }
     }
 
     // rAF loop — runs continuously every frame.

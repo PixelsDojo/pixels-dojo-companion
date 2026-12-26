@@ -162,6 +162,9 @@ test('companion chat panel default size is compact', () => {
   assert.ok(contentJs.includes('px-chat-open'), 'Torii launcher should hide while chat is open');
   assert.ok(contentJs.includes('--px-font-body-family'), 'message body should use a compact readable font');
   assert.ok(contentJs.includes('pinCompanionToSide'), 'sprite should stay side-pinned');
+  assert.ok(injectedJs.includes('cameraWidth'), 'cameraFrame should include Phaser camera width');
+  assert.ok(injectedJs.includes('playerDisplayHeight'), 'cameraFrame should include live avatar height');
+  assert.ok(contentJs.includes('offsetY: 100'), 'fallback sprite pin should sit above the cliff');
   assert.ok(contentJs.includes('tuckPanelToSide'), 'panel should tuck to the side edge');
   assert.ok(contentJs.includes('max-height: 188px'), 'messages area should stay compact');
   assert.ok(contentJs.includes('--px-font-ui: 12px'), 'UI tabs should use the 12px type scale');

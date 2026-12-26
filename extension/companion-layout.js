@@ -8,39 +8,98 @@
   'use strict';
 
   // Pixels Online avatars are about 48 world units tall (32×48 sprite).
+  // Live playerDisplayHeight wins when the Phaser sprite reports one.
   const AVATAR_WORLD_H = 48;
   const LAYOUT_H = 64;          // #px-float-sprite CSS height before scale
   const MIN_VIS_H = 36;         // stays clickable when zoomed far out
   const MAX_VIS_H = 96;         // never balloons past ~2× avatar
-  // Original side-pin: Pixin sits well to the right of the camera-centered player.
+  // Side-pin: Pixin stays well right of the camera-centered player, and
+  // gently below-right so he stands on the playable grass instead of the cliff.
   const SIDE_PIN_X = 480;
-  const SIDE_PIN_Y = 320;
+  const SIDE_PIN_Y = 100;
+  const BOTTOM_CLEARANCE_PX = 120;
+  const BOTTOM_CLEARANCE_FRAC = 0.18;
   const PANEL_WIDTH = 296;
   const PANEL_VW = 0.84;
   const VIEWPORT_INSET = 12;
+  const HUD_TOP_SAFE = 72;
 
-  function cssPerWorldUnit(cam, canvasRect) {
-    if (canvasRect && canvasRect.width > 0 && cam && cam.worldWidth > 0) {
-      return canvasRect.width / cam.worldWidth;
+  function positive(n) {
+    return typeof n === 'number' && isFinite(n) && n > 0;
+  }
+
+  function cameraZoom(cam, smoothedZoom) {
+    if (positive(smoothedZoom)) return smoothedZoom;
+    if (cam && positive(cam.zoom)) return cam.zoom;
+    return 1;
+  }
+
+  /**
+   * CSS pixels per Phaser game pixel.
+   * Pixels sets the canvas to window.innerWidth × innerHeight, so this is ~1
+   * when camera.width matches the canvas CSS box. Browser zoom changes CSS
+   * pixels and the canvas together; dividing by camera size keeps the ratio
+   * from drifting the way canvasRect / worldView.width does when worldView
+   * is stale or still in the previous game-pixel size.
+   */
+  function cssPerGamePixel(cam, canvasRect) {
+    const rectW = canvasRect && positive(canvasRect.width) ? canvasRect.width : 0;
+    const rectH = canvasRect && positive(canvasRect.height) ? canvasRect.height : 0;
+    const camW = cam && positive(cam.cameraWidth) ? cam.cameraWidth : 0;
+    const camH = cam && positive(cam.cameraHeight) ? cam.cameraHeight : 0;
+    if (rectH && camH) return rectH / camH;
+    if (rectW && camW) return rectW / camW;
+    return 1;
+  }
+
+  /**
+   * World-unit → CSS-pixel scale.
+   * Prefer camera zoom × (canvas CSS / camera game size). That equals
+   * AVATAR_WORLD_H * zoom when 1 game pixel = 1 CSS pixel, and it does not
+   * invert when browser zoom grows canvasRect while worldView lags.
+   * Fall back to canvasRect / worldView only when camera size is missing,
+   * and ignore that ratio when it disagrees with a known camera zoom.
+   */
+  function cssPerWorldUnit(cam, canvasRect, smoothedZoom) {
+    const zoom = cameraZoom(cam, smoothedZoom);
+    const hasCameraSize = cam && (positive(cam.cameraWidth) || positive(cam.cameraHeight));
+    if (hasCameraSize) return zoom * cssPerGamePixel(cam, canvasRect);
+
+    if (canvasRect && positive(canvasRect.width) && cam && positive(cam.worldWidth)) {
+      const implied = canvasRect.width / cam.worldWidth;
+      // worldView.width = camera.width / zoom. If the canvas CSS box moved
+      // with browser zoom but worldView did not, implied drifts away from zoom.
+      if (cam && positive(cam.zoom) && Math.abs(implied - cam.zoom) / cam.zoom > 0.12) {
+        return zoom;
+      }
+      return implied;
     }
-    const zoom = cam && typeof cam.zoom === 'number' && cam.zoom > 0 ? cam.zoom : 1;
-    const displayScale = (canvasRect && canvasRect.width > 0 && typeof window !== 'undefined' && window.innerWidth)
-      ? canvasRect.width / Math.max(1, window.innerWidth)
-      : 1;
-    return zoom * displayScale;
+    return zoom;
+  }
+
+  function avatarWorldHeight(cam) {
+    const live = cam && cam.playerDisplayHeight;
+    if (positive(live) && live >= 16 && live <= 160) return live;
+    return AVATAR_WORLD_H;
   }
 
   function clamp(n, lo, hi) {
     return Math.max(lo, Math.min(hi, n));
   }
 
+  function bottomClearance(viewportHeight) {
+    const vh = positive(viewportHeight) ? viewportHeight : 720;
+    return Math.max(BOTTOM_CLEARANCE_PX, Math.round(vh * BOTTOM_CLEARANCE_FRAC));
+  }
+
   /**
    * Size the 48×64 layout sprite so its on-screen height matches a Pixels avatar.
+   * smoothedZoom eases in-game zoom so the sprite glides instead of jumping.
    * Returns { cssPerWorld, visW, visH, scale, offsetX, offsetY }.
    */
-  function companionSpriteMetrics(cam, canvasRect) {
-    const cssPerWorld = cssPerWorldUnit(cam, canvasRect);
-    const rawH = AVATAR_WORLD_H * cssPerWorld;
+  function companionSpriteMetrics(cam, canvasRect, smoothedZoom) {
+    const cssPerWorld = cssPerWorldUnit(cam, canvasRect, smoothedZoom);
+    const rawH = avatarWorldHeight(cam) * cssPerWorld;
     const visH = clamp(rawH, MIN_VIS_H, MAX_VIS_H);
     const scale = visH / LAYOUT_H;
     const visW = 48 * scale;
@@ -55,12 +114,13 @@
   }
 
   /**
-   * Pin the companion to the side of the screen, matching the pre-polish
-   * placement: 480 px right and 320 px below the camera-centered player,
-   * scaled by the live zoom factor. Never lands on the avatar.
+   * Pin the companion to the right side of the screen, about 480 px right and
+   * 100 px below the camera-centered player, scaled by the live zoom factor.
+   * The feet stay at least 120 px (or 18% of the viewport) above the bottom
+   * so he stands on the map grass, clear of the cliff and the center avatar.
    */
   function pinCompanionToSide(screen, zoomFactor, metrics, viewport) {
-    const k = (typeof zoomFactor === 'number' && zoomFactor > 0) ? zoomFactor : 1;
+    const k = positive(zoomFactor) ? zoomFactor : 1;
     const visW = metrics && metrics.visW ? metrics.visW : 36;
     const visH = metrics && metrics.visH ? metrics.visH : 48;
     const vw = viewport && viewport.width ? viewport.width : 1280;
@@ -69,8 +129,19 @@
     const sx = screen && typeof screen.x === 'number' ? screen.x : vw / 2;
     const sy = screen && typeof screen.y === 'number' ? screen.y : vh * 0.45;
     const cx = Math.max(visW / 2 + margin, Math.min(vw - visW / 2 - margin, sx + SIDE_PIN_X * k));
-    const bottom = Math.max(visH + margin, Math.min(vh - margin, sy + SIDE_PIN_Y * k));
-    return { cx, bottom, visW, visH, sidePinned: cx > vw * 0.62 };
+    const clearance = bottomClearance(vh);
+    const maxBottom = Math.max(visH + margin, vh - clearance);
+    const desired = sy + SIDE_PIN_Y * k;
+    const bottom = Math.max(visH + margin, Math.min(maxBottom, desired));
+    return {
+      cx,
+      bottom,
+      visW,
+      visH,
+      clearance,
+      sidePinned: cx > vw * 0.62,
+      aboveCliff: bottom <= vh - Math.min(clearance, vh - visH - margin),
+    };
   }
 
   function slimPanelWidth(viewportWidth) {
@@ -92,6 +163,42 @@
     if (x + w > vw - VIEWPORT_INSET) x = vw - VIEWPORT_INSET - w;
     if (x < VIEWPORT_INSET) x = VIEWPORT_INSET;
     return { left: x, width: w, right: x + w, fits: x >= VIEWPORT_INSET && x + w <= vw - VIEWPORT_INSET };
+  }
+
+  /**
+   * Speech-bubble box sitting above the raised sprite, below the top HUD,
+   * and fully inside the viewport.
+   */
+  function panelBoxAboveSprite(pinned, viewport, panelHeight) {
+    const vw = viewport && viewport.width ? viewport.width : 1280;
+    const vh = viewport && viewport.height ? viewport.height : 720;
+    const width = slimPanelWidth(vw);
+    const tucked = tuckPanelToSide(width, vw);
+    const clamped = clampPanelToViewport(tucked, width, vw);
+    const headY = pinned && typeof pinned.bottom === 'number'
+      ? pinned.bottom - (pinned.visH || 48)
+      : vh * 0.45;
+    const height = Math.max(180, Math.min(panelHeight || 280, vh - HUD_TOP_SAFE - 24));
+    let bottom = headY - 8;
+    let top = bottom - height;
+    if (top < HUD_TOP_SAFE) {
+      top = HUD_TOP_SAFE;
+      bottom = Math.min(vh - VIEWPORT_INSET, top + height);
+    }
+    if (bottom > vh - VIEWPORT_INSET) {
+      bottom = vh - VIEWPORT_INSET;
+      top = Math.max(HUD_TOP_SAFE, bottom - height);
+    }
+    return {
+      left: clamped.left,
+      right: clamped.right,
+      width: clamped.width,
+      top,
+      bottom,
+      height: bottom - top,
+      fits: clamped.fits && top >= HUD_TOP_SAFE && bottom <= vh - VIEWPORT_INSET,
+      belowHud: top >= HUD_TOP_SAFE,
+    };
   }
 
   function toriiOverlapsPanel(toggleRect, panelRect) {
@@ -137,14 +244,20 @@
     MAX_VIS_H,
     SIDE_PIN_X,
     SIDE_PIN_Y,
+    BOTTOM_CLEARANCE_PX,
+    BOTTOM_CLEARANCE_FRAC,
     PANEL_WIDTH,
     VIEWPORT_INSET,
+    HUD_TOP_SAFE,
+    cssPerGamePixel,
     cssPerWorldUnit,
     companionSpriteMetrics,
     pinCompanionToSide,
+    bottomClearance,
     slimPanelWidth,
     tuckPanelToSide,
     clampPanelToViewport,
+    panelBoxAboveSprite,
     toriiOverlapsPanel,
     nextMenuState,
     menuPopoutBox,

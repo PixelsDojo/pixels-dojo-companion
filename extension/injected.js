@@ -2892,6 +2892,24 @@
       } catch (_) {}
     }, 100);
 
+    // Live Phaser avatar height in world units. Pixels player objects expose
+    // tallest (height * scale) and the usual displayHeight / height*scaleY.
+    function readPlayerDisplayHeight(scene) {
+      try {
+        const player = scene?.selfPlayer;
+        if (!player) return null;
+        const scaled = (typeof player.height === 'number' && typeof player.scaleY === 'number')
+          ? player.height * Math.abs(player.scaleY)
+          : null;
+        const candidates = [player.tallest, player.displayHeight, scaled, player.height];
+        for (let i = 0; i < candidates.length; i++) {
+          const h = candidates[i];
+          if (typeof h === 'number' && isFinite(h) && h >= 16 && h <= 160) return h;
+        }
+      } catch (_) {}
+      return null;
+    }
+
     // ---- Camera position -----------------------------------------------------
     // Diff on rounded x,y so fractional sub-pixel movement doesn't spam output.
     let lastCamKey;
@@ -2901,8 +2919,12 @@
         const wv = getScene()?.cameras?.main?.worldView;
         if (!wv) return;
 
-        const zoom = getScene()?.cameras?.main?.zoom;
-        const key = `${Math.round(wv.x)},${Math.round(wv.y)},${Math.round(wv.width)},${Math.round(wv.height)},${zoom}`;
+        const cam = getScene()?.cameras?.main;
+        const zoom = cam?.zoom;
+        const cameraWidth = cam?.width;
+        const cameraHeight = cam?.height;
+        const playerDisplayHeight = readPlayerDisplayHeight(getScene());
+        const key = `${Math.round(wv.x)},${Math.round(wv.y)},${Math.round(wv.width)},${Math.round(wv.height)},${zoom},${cameraWidth},${cameraHeight},${playerDisplayHeight}`;
         if (key !== lastCamKey) {
           handleStateUpdate('camera moved', {
             x: Math.round(wv.x),
@@ -2913,12 +2935,19 @@
           // Send raw camera frame data for the floating sprite coordinate conversion.
           // scrollX/scrollY = world coords of top-left viewport edge (= worldView.x/y).
           // worldWidth/Height = world units visible in the canvas (accounts for zoom).
+          // cameraWidth/Height = Phaser camera viewport in game pixels. Pixels sizes
+          // the canvas to window.innerWidth/innerHeight, so CSS px / camera px is the
+          // game-to-screen scale. playerDisplayHeight is the live avatar height in
+          // world units (tallest / displayHeight), used so Pixin matches the player.
           saveToCompanion('cameraFrame', {
             scrollX:     wv.x,
             scrollY:     wv.y,
             worldWidth:  wv.width,
             worldHeight: wv.height,
             zoom:        (typeof zoom === 'number' && zoom > 0) ? zoom : null,
+            cameraWidth:  (typeof cameraWidth === 'number' && cameraWidth > 0) ? cameraWidth : null,
+            cameraHeight: (typeof cameraHeight === 'number' && cameraHeight > 0) ? cameraHeight : null,
+            playerDisplayHeight: playerDisplayHeight,
           });
           lastCamKey = key;
         }

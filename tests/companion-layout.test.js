@@ -103,11 +103,124 @@ test('open chat hides the Torii launcher so it cannot cover the input', () => {
 
 test('canvas CSS size is part of the world-to-screen ratio', () => {
   const metrics = layout.companionSpriteMetrics(
-    { worldWidth: 1280, worldHeight: 720, zoom: 1 },
+    { worldWidth: 1280, worldHeight: 720, zoom: 1, cameraWidth: 1280, cameraHeight: 720 },
     { width: 640, height: 360 }
   );
   assert.strictEqual(metrics.cssPerWorld, 0.5);
   assert.strictEqual(metrics.visH, layout.MIN_VIS_H);
+});
+
+function browserZoomFrame(browserZoom, gameZoom, staleWorld) {
+  // Laptop CSS viewport grows as browser zoom drops: 100% → 1366, 80% → 1707.5.
+  const cssW = 1366 / browserZoom;
+  const cssH = 768 / browserZoom;
+  const worldW = staleWorld ? (1366 / gameZoom) : (cssW / gameZoom);
+  const worldH = staleWorld ? (768 / gameZoom) : (cssH / gameZoom);
+  return {
+    cam: {
+      worldWidth: worldW,
+      worldHeight: worldH,
+      zoom: gameZoom,
+      cameraWidth: cssW,
+      cameraHeight: cssH,
+      playerDisplayHeight: 56,
+    },
+    rect: { width: cssW, height: cssH },
+  };
+}
+
+test('browser zoom 80% vs 100% vs 125% does not invert Pixin CSS height', () => {
+  const heights = [0.8, 1, 1.25].map((browserZoom) => {
+    const frame = browserZoomFrame(browserZoom, 1, false);
+    return layout.companionSpriteMetrics(frame.cam, frame.rect).visH;
+  });
+  assert.ok(heights[1] >= heights[0], '100% zoom must not be shorter than 80% zoom');
+  assert.ok(Math.abs(heights[0] - heights[1]) < 0.001);
+  assert.ok(Math.abs(heights[1] - heights[2]) < 0.001);
+  assert.strictEqual(heights[1], 56);
+});
+
+test('stale worldView after browser zoom does not make 100% smaller than 80%', () => {
+  // Old bug: canvas CSS width grows at 80% while worldView stays at the 100% size,
+  // so canvasRect.width / worldWidth inflates and Pixin gets taller at 80%.
+  const at80 = browserZoomFrame(0.8, 1, true);
+  const at100 = browserZoomFrame(1, 1, true);
+  const at125 = browserZoomFrame(1.25, 1, true);
+  const h80 = layout.companionSpriteMetrics(at80.cam, at80.rect).visH;
+  const h100 = layout.companionSpriteMetrics(at100.cam, at100.rect).visH;
+  const h125 = layout.companionSpriteMetrics(at125.cam, at125.rect).visH;
+  assert.ok(h100 >= h80, 'Pixin at 100% must not be smaller than at 80%');
+  assert.ok(Math.abs(h80 - h100) < 0.001);
+  assert.ok(Math.abs(h100 - h125) < 0.001);
+
+  // Prove the old ratio really inverted, so this test would fail on canvas/worldWidth.
+  const old80 = at80.rect.width / at80.cam.worldWidth;
+  const old100 = at100.rect.width / at100.cam.worldWidth;
+  assert.ok(old80 > old100, 'stale worldView makes the old CSS ratio larger at 80%');
+});
+
+test('smoothed zoom is used for sprite scale', () => {
+  const cam = { worldWidth: 683, worldHeight: 384, zoom: 2, cameraWidth: 1366, cameraHeight: 768, playerDisplayHeight: 48 };
+  const rect = { width: 1366, height: 768 };
+  const snapped = layout.companionSpriteMetrics(cam, rect, 2);
+  const easing = layout.companionSpriteMetrics(cam, rect, 1.5);
+  assert.strictEqual(snapped.visH, 96);
+  assert.ok(easing.visH < snapped.visH);
+  assert.ok(Math.abs(easing.cssPerWorld - 1.5) < 0.0001);
+});
+
+test('laptop 100% zoom matches a 55-65px player avatar', () => {
+  const metrics = layout.companionSpriteMetrics(
+    {
+      worldWidth: 1366,
+      worldHeight: 768,
+      zoom: 1,
+      cameraWidth: 1366,
+      cameraHeight: 768,
+      playerDisplayHeight: 60,
+    },
+    { width: 1366, height: 768 }
+  );
+  assert.ok(metrics.visH >= 55 && metrics.visH <= 65);
+  assert.strictEqual(metrics.visH, 60);
+});
+
+test('raised side pin stays on the grass, above the cliff, and clear of the avatar', () => {
+  const metrics = layout.companionSpriteMetrics(
+    { worldWidth: 1366, worldHeight: 768, zoom: 1, cameraWidth: 1366, cameraHeight: 768, playerDisplayHeight: 60 },
+    { width: 1366, height: 768 }
+  );
+  const vw = 1366;
+  const vh = 768;
+  const pinned = layout.pinCompanionToSide({ x: 683, y: 346 }, 1, metrics, { width: vw, height: vh });
+  const clearance = layout.bottomClearance(vh);
+  assert.ok(layout.SIDE_PIN_Y >= 80 && layout.SIDE_PIN_Y <= 120);
+  assert.ok(pinned.cx > vw * 0.62, 'Pixin should stay on the right side');
+  assert.ok(Math.abs(pinned.cx - 683) > 200, 'Pixin should not sit on the center avatar');
+  assert.ok(pinned.bottom <= vh - 100, 'feet should stay well above the bottom cliff');
+  assert.ok(pinned.bottom <= vh - clearance);
+  assert.ok(pinned.bottom < vh - 16, 'old vh-16 cliff pin must not come back');
+  assert.ok(pinned.aboveCliff);
+});
+
+test('chat panel stays inside the viewport and below the HUD with the raised sprite', () => {
+  const metrics = layout.companionSpriteMetrics(
+    { worldWidth: 1366, worldHeight: 768, zoom: 1, cameraWidth: 1366, cameraHeight: 768, playerDisplayHeight: 60 },
+    { width: 1366, height: 768 }
+  );
+  const pinned = layout.pinCompanionToSide(
+    { x: 683, y: 346 },
+    1,
+    metrics,
+    { width: 1366, height: 768 }
+  );
+  const panel = layout.panelBoxAboveSprite(pinned, { width: 1366, height: 768 }, 280);
+  assert.ok(panel.fits);
+  assert.ok(panel.belowHud);
+  assert.ok(panel.left >= 12);
+  assert.ok(panel.right <= 1366 - 12);
+  assert.ok(panel.top >= layout.HUD_TOP_SAFE);
+  assert.ok(panel.bottom <= pinned.bottom - metrics.visH);
 });
 
 console.log('\n' + (passed + failed) + ' tests: ' + passed + ' passed, ' + failed + ' failed.');
