@@ -767,10 +767,12 @@
           flex-shrink: 0;
         }
         .px-persona-tab {
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 6px;
-          color: #222;
+          color: #1a1a1a;
           font-family: inherit;
           font-size: var(--px-font-ui);
           cursor: pointer;
@@ -797,10 +799,12 @@
           flex-shrink: 0;
         }
         .px-hdr-btn {
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 6px;
-          color: #222;
+          color: #1a1a1a;
           font-family: inherit;
           font-size: var(--px-font-ui);
           cursor: pointer;
@@ -825,10 +829,12 @@
           margin-right: 2px;
         }
         .px-verb-tab {
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 6px;
-          color: #222;
+          color: #1a1a1a;
           font-family: inherit;
           font-size: var(--px-font-ui);
           cursor: pointer;
@@ -850,8 +856,11 @@
         #px-close-btn:hover { background: #f0e6d4; }
         #px-companion-name {
           display: flex; align-items: center; gap: 6px;
-          color: #222; font-size: var(--px-font-ui);
-          background: #fffaf2; border: 2px solid #222; border-radius: 6px;
+          color: #1a1a1a; font-size: var(--px-font-ui);
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          border: 2px solid #222; border-radius: 6px;
           padding: 5px 8px; min-height: 28px; box-sizing: border-box;
           box-shadow: 1px 1px 0 #222;
         }
@@ -993,8 +1002,10 @@
 
         /* ── Empty state placeholder ────────────────────────────────────── */
         .px-empty {
-          background: #fffaf2;
-          color: rgba(0,0,0,0.4);
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          color: #1a1a1a;
           border: 2px solid #ccc;
           border-radius: 10px;
           padding: 8px 10px;
@@ -1009,8 +1020,10 @@
 
         /* ── Speech bubble ──────────────────────────────────────────────── */
         .px-msg {
-          background: #fffaf2;
-          color: #111;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          color: #1a1a1a;
           border: 2px solid #222;
           border-radius: 10px;
           padding: 8px 10px;
@@ -1062,7 +1075,7 @@
           height: 0;
           border-left: 5px solid transparent;
           border-right: 5px solid transparent;
-          border-top: 9px solid #fffaf2;
+          border-top: 9px solid rgba(255, 250, 242, 0.68);
         }
 
         /* ── Input row ──────────────────────────────────────────────────── */
@@ -1078,10 +1091,12 @@
         #px-input {
           flex: 1;
           min-width: 0;
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 8px;
-          color: #222;
+          color: #1a1a1a;
           font-family: var(--px-font-body-family);
           font-size: var(--px-font-body);
           padding: 7px 8px;
@@ -1100,7 +1115,9 @@
           width: 32px;
           height: 32px;
           flex-shrink: 0;
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 8px;
           color: #222;
@@ -1120,8 +1137,11 @@
         #px-send:disabled { opacity: 0.25; cursor: default; }
         #px-pin-btn {
           width: 32px; height: 32px; flex-shrink: 0;
-          background: #fffaf2; border: 2px solid #222; border-radius: 8px;
-          color: #222; font-size: 14px; cursor: pointer;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          border: 2px solid #222; border-radius: 8px;
+          color: #1a1a1a; font-size: 14px; cursor: pointer;
           display: flex; align-items: center; justify-content: center;
           padding: 0; box-shadow: 2px 2px 0 #222; transition: background 0.12s;
         }
@@ -1517,10 +1537,11 @@
         #px-storage-modal-box {
           background: #fffaf2; border: 2px solid #222; border-radius: 12px;
           box-shadow: 4px 4px 0 #222; width: min(296px, 84vw);
-          max-height: min(420px, calc(100vh - 96px)); display: flex; flex-direction: column;
+          max-height: min(420px, calc(100vh - 96px));
+          display: flex; flex-direction: column; overflow: hidden;
           font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
           -webkit-font-smoothing: none;
-          font-size: 13px; overflow: hidden;
+          font-size: 13px;
           position: fixed; pointer-events: auto;
           --px-font-meta: 11px;
           --px-font-ui: 12px;
@@ -1557,6 +1578,7 @@
         #px-storage-modal-close:hover { color: #622aff; }
         #px-storage-content {
           flex: 1 1 auto; min-height: 0; overflow-y: auto;
+          overscroll-behavior: contain; pointer-events: auto;
           padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 12px;
         }
         #px-storage-content::-webkit-scrollbar { display: block !important; width: 10px !important; }
@@ -1606,6 +1628,8 @@
           display: none; flex-direction: column; gap: 4px;
           margin: 8px 12px 0; padding: 6px 7px;
           background: #efe6ff; border: 1.5px solid #622aff; border-radius: 8px;
+          flex: 0 1 auto; max-height: 34%; overflow-y: auto;
+          overscroll-behavior: contain; pointer-events: auto;
         }
         #px-storage-lookup.px-st-lookup-open { display: flex; }
         #px-storage-lookup .px-st-lookup-title { font-size: var(--px-font-ui); color: #222; }
@@ -1625,6 +1649,26 @@
         #px-chest-highlight-layer {
           position: fixed; inset: 0; pointer-events: none; z-index: 99996;
         }
+        #px-chest-tooltip {
+          position: fixed; z-index: 99997; pointer-events: none;
+          display: none; max-width: 220px;
+          background: rgba(255, 250, 242, 0.70);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          color: #1a1a1a; border: 2px solid #222; border-radius: 8px;
+          box-shadow: 2px 2px 0 #222;
+          padding: 6px 8px;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
+          font-size: 12px; line-height: 1.35;
+        }
+        #px-chest-tooltip.px-chest-tooltip-visible { display: block; }
+        #px-chest-tooltip .px-chest-tip-title {
+          font-size: 13px; margin-bottom: 3px; color: #1a1a1a;
+        }
+        #px-chest-tooltip .px-chest-tip-line { color: #1a1a1a; }
+        #px-chest-tooltip .px-chest-tip-more,
+        #px-chest-tooltip .px-chest-tip-hint { color: #444; font-size: 11px; }
         .px-chest-marker {
           position: absolute; width: 36px; height: 36px; margin-left: -18px; margin-top: -18px;
           border: 3px solid #C6F432; border-radius: 50%;
@@ -1900,6 +1944,10 @@
       const chestLayer = document.createElement('div');
       chestLayer.id = 'px-chest-highlight-layer';
       document.body.appendChild(chestLayer);
+      const chestTip = document.createElement('div');
+      chestTip.id = 'px-chest-tooltip';
+      chestTip.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(chestTip);
       stModal.querySelector('#px-storage-modal-close').addEventListener('click', closeStorageModal);
       stModal.querySelector('#px-storage-back').addEventListener('click', closeStorageModal);
       stModal.querySelector('#px-storage-modal-header').addEventListener('click', e => {
@@ -1917,6 +1965,14 @@
       searchEl.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.preventDefault(); closeStorageModal(); }
       });
+      // Keep wheel scrolling inside Storage. The game listens for wheel zoom on
+      // the window, so the event must not bubble or the list never moves.
+      const storageBox = stModal.querySelector('#px-storage-modal-box');
+      const storageList = stModal.querySelector('#px-storage-content');
+      const keepStorageWheel = (e) => { e.stopPropagation(); };
+      storageBox.addEventListener('wheel', keepStorageWheel, { passive: true });
+      storageList.addEventListener('wheel', keepStorageWheel, { passive: true });
+      stModal.querySelector('#px-storage-lookup').addEventListener('wheel', keepStorageWheel, { passive: true });
 
       // ── Event listeners ──────────────────────────────────────────────────
       panel.querySelector('#px-pin-btn').addEventListener('click', showWhatWasDoing);
@@ -2398,6 +2454,7 @@
         if (isOpen) updatePanelPosition();
         if (storageOpen) updateStorageDock();
         if (_storageLookupItemId) updateChestHighlights();
+        if (_chestPointer) updateChestHoverTooltip();
         requestAnimationFrame(tick);
       }
       requestAnimationFrame(tick);
@@ -3104,6 +3161,7 @@
       royagiIntroSeen = !!seenRoyagi;
       nyankoIntroSeen = !!seenNyanko;
       startFloatLoop();
+      wireChestHoverPreview();
     }
 
     if (document.readyState === 'loading') {
@@ -3457,6 +3515,91 @@
         marker.style.top = Math.round(screen.y) + 'px';
         marker.title = hit.name;
         layer.appendChild(marker);
+      });
+    }
+
+    let _chestPointer = null;
+    let _chestPointerDown = false;
+    let _chestHoverTarget = null;
+
+    function hideChestTooltip() {
+      const tip = document.getElementById('px-chest-tooltip');
+      if (!tip) return;
+      tip.classList.remove('px-chest-tooltip-visible');
+      tip.innerHTML = '';
+    }
+
+    function pointerOverCompanionUi(target) {
+      if (!target || typeof target.closest !== 'function') return false;
+      return !!target.closest('#px-companion-panel, #px-storage-modal-box, #px-notebook-modal, #px-premium-modal, #px-companion-toggle, #px-float-sprite, #px-taskboard-drawer');
+    }
+
+    function updateChestHoverTooltip() {
+      const api = _storageApi();
+      const tip = document.getElementById('px-chest-tooltip');
+      if (!api || !tip || !_chestPointer || _chestPointerDown || pointerOverCompanionUi(_chestHoverTarget)) {
+        hideChestTooltip();
+        return;
+      }
+      if (document.getElementById('px-notebook-modal')?.classList.contains('px-modal-visible')
+        || document.getElementById('px-premium-modal')?.classList.contains('px-modal-visible')) {
+        hideChestTooltip();
+        return;
+      }
+      const cam = latestCameraFrame;
+      const canvas = document.querySelector('canvas');
+      const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
+      const ctx = latestPlayerContext ?? {};
+      const hit = api.chestUnderPointer(
+        ctx.storageChests ?? {},
+        _currentMapId(),
+        _chestPointer,
+        cam,
+        canvasRect
+      );
+      if (!hit) {
+        hideChestTooltip();
+        return;
+      }
+      if (!_storageMeta) _loadStorageMeta();
+      const preview = api.formatChestPreview(hit.chest, {
+        mid: hit.mid,
+        nameOf: (id) => {
+          const named = _storageMeta && _storageMeta[id] && _storageMeta[id].name;
+          if (named) return named;
+          return String(id || '').replace(/^itm_/, '').replace(/_/g, ' ');
+        },
+      });
+      const lines = preview.lines.map((line) => '<div class="px-chest-tip-line">' + _stEsc(line) + '</div>').join('');
+      const more = preview.more > 0 ? '<div class="px-chest-tip-more">+' + preview.more + ' more</div>' : '';
+      const hint = preview.hint ? '<div class="px-chest-tip-hint">' + _stEsc(preview.hint) + '</div>' : '';
+      tip.innerHTML = '<div class="px-chest-tip-title">' + _stEsc(preview.title) + '</div>' + lines + more + hint;
+      tip.classList.add('px-chest-tooltip-visible');
+      const rect = tip.getBoundingClientRect();
+      const box = api.chestTooltipRect(hit.screen, { width: rect.width || 160, height: rect.height || 72 }, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      tip.style.left = Math.round(box.left) + 'px';
+      tip.style.top = Math.round(box.top) + 'px';
+    }
+
+    function wireChestHoverPreview() {
+      if (window.__pxChestHoverWired) return;
+      window.__pxChestHoverWired = true;
+      window.addEventListener('mousemove', (e) => {
+        _chestPointer = { x: e.clientX, y: e.clientY };
+        _chestHoverTarget = e.target;
+        updateChestHoverTooltip();
+      }, { passive: true });
+      window.addEventListener('mousedown', () => {
+        _chestPointerDown = true;
+        hideChestTooltip();
+      }, { passive: true });
+      window.addEventListener('mouseup', () => { _chestPointerDown = false; }, { passive: true });
+      window.addEventListener('mouseleave', () => {
+        _chestPointer = null;
+        hideChestTooltip();
       });
     }
 

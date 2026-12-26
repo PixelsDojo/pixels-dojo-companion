@@ -122,6 +122,7 @@ function makeDoc() {
       doc._search = search;
       doc._qty = qty;
       doc._view = view;
+      doc._item = item;
       return doc;
     },
     querySelectorAll(sel) {
@@ -178,6 +179,51 @@ test('clamps buy quantity to the input max', () => {
   doc.create();
   market.filterMarketplaceForItem(doc, 'Popberry', 250);
   assert.strictEqual(doc._qty.value, '99');
+});
+
+function addMarketItem(doc, name) {
+  const item = new FakeEl('div', { class: 'Marketplace_item' });
+  const label = new FakeEl('div', { class: 'itemName' }, name);
+  const view = new FakeEl('button', {}, 'View Listings');
+  item.appendChild(label);
+  item.appendChild(view);
+  item.ownerDocument = doc;
+  label.ownerDocument = doc;
+  view.ownerDocument = doc;
+  doc._root.appendChild(item);
+  return { item, view };
+}
+
+test('Tato Scramble selects Tato Scramble and never Hotato Scramble', () => {
+  const doc = makeDoc();
+  doc.create();
+  // Remove the default Popberry row so only the two scramble rows remain.
+  doc._root.children = doc._root.children.filter((child) => child !== doc._view.parentElement);
+  const hotato = addMarketItem(doc, 'Hotato Scramble');
+  const tato = addMarketItem(doc, 'Tato Scramble');
+  assert.strictEqual(market.normalizeItemName('  Tato   Scramble  '), 'tato scramble');
+  const row = market.findItemRow(doc, 'Tato Scramble');
+  assert.ok(row, 'exact Tato Scramble row should be found');
+  assert.strictEqual(row, tato.item);
+  assert.notStrictEqual(row, hotato.item);
+  const result = market.filterMarketplaceForItem(doc, 'Tato Scramble', 3);
+  assert.strictEqual(hotato.view.clicked, 0, 'must never click Hotato Scramble');
+  assert.strictEqual(tato.view.clicked, 1, 'must click Tato Scramble');
+  assert.strictEqual(result.openedListings, true);
+  assert.strictEqual(doc._search.value, 'Tato Scramble');
+});
+
+test('substring-only Marketplace rows are left unclicked', () => {
+  const doc = makeDoc();
+  doc.create();
+  doc._root.children = doc._root.children.filter((child) => child !== doc._view.parentElement);
+  const hotato = addMarketItem(doc, 'Hotato Scramble');
+  const result = market.filterMarketplaceForItem(doc, 'Tato Scramble', 2);
+  assert.strictEqual(market.findItemRow(doc, 'Tato Scramble'), null);
+  assert.strictEqual(hotato.view.clicked, 0);
+  assert.strictEqual(result.openedListings, false);
+  assert.strictEqual(doc._search.value, 'Tato Scramble');
+  assert.strictEqual(result.reason, 'exact-match-pending');
 });
 
 console.log('\n' + (passed + failed) + ' tests: ' + passed + ' passed, ' + failed + ' failed.');

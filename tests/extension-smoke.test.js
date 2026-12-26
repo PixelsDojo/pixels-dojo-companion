@@ -219,6 +219,17 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(manifest.content_scripts[0].js.includes('companion-layout.js'));
   assert.ok(contentJs.includes('companionSpriteMetrics'));
   assert.ok(contentJs.includes('id="px-storage-back"'));
+  assert.ok(contentJs.includes('rgba(255, 250, 242, 0.68)'), 'chat bubbles should be semi-transparent');
+  assert.ok(contentJs.includes('backdrop-filter: blur(4px)'), 'chat chrome should blur the map underneath');
+  assert.ok(contentJs.includes('#px-storage-content'), 'storage list container should exist');
+  assert.ok(contentJs.includes('overscroll-behavior: contain'), 'storage list should contain wheel scrolling');
+  assert.ok(contentJs.includes('keepStorageWheel'), 'storage wheel events should not reach the game canvas');
+  assert.ok(contentJs.includes('id="px-chest-tooltip"') || contentJs.includes("chestTip.id = 'px-chest-tooltip'"), 'hover chest tooltip should be created');
+  assert.ok(contentJs.includes('pointer-events: none'), 'chest tooltip and highlight layer must not block chest clicks');
+  assert.ok(contentJs.includes('chestUnderPointer'), 'hover preview should hit-test chests');
+  const marketJsExact = read('extension/market-filter.js');
+  assert.ok(marketJsExact.includes('rowItemTitle(row) === needle'), 'Marketplace matching must be exact');
+  assert.ok(!marketJsExact.includes('label.includes(needle)'), 'Marketplace matching must not use substring includes');
   assert.ok(contentJs.includes('id="px-tb-back"') || contentJs.includes("px-tb-back"));
 });
 

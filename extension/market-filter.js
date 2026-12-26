@@ -101,16 +101,37 @@
     return [...root.querySelectorAll('input[type="number"]')].filter(isVisible);
   }
 
+  /**
+   * Normalize a Marketplace title or Taskboard item name for exact comparison.
+   * Trims, collapses whitespace, lowercases, and strips trailing counts/prices
+   * and a trailing "View Listings" label. Does not do substring matching.
+   */
+  function normalizeItemName(raw) {
+    let s = String(raw || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!s) return '';
+    s = s.replace(/\s*view listings\s*$/i, '');
+    s = s.replace(/\s*[×x]\s*\d+(?:[.,]\d+)?\s*$/i, '');
+    s = s.replace(/\s*\$\s*\d+(?:[.,]\d+)?\s*$/i, '');
+    s = s.replace(/\s+\d+(?:[.,]\d+)?\s*(?:px|pixel|coins?)?\s*$/i, '');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function rowItemTitle(row) {
+    if (!row) return '';
+    const nameEl = row.querySelector && row.querySelector('[class*="itemName"],[class*="ItemName"],[class*="name"]');
+    if (nameEl) return normalizeItemName(textOf(nameEl));
+    return normalizeItemName(textOf(row));
+  }
+
   function findItemRow(doc, itemName) {
     const root = findMarketplaceRoot(doc) || doc;
     if (!root || !itemName) return null;
-    const needle = String(itemName).trim().toLowerCase();
+    const needle = normalizeItemName(itemName);
     if (!needle) return null;
     const rows = [...root.querySelectorAll('[class*="item"],[class*="Item"]')];
     for (const row of rows) {
-      const nameEl = row.querySelector('[class*="itemName"],[class*="ItemName"],[class*="name"]');
-      const label = textOf(nameEl || row).toLowerCase();
-      if (label === needle || label.includes(needle)) return row;
+      // Exact title equality only. "tato scramble" must never match "hotato scramble".
+      if (rowItemTitle(row) === needle) return row;
     }
     return null;
   }
@@ -180,10 +201,13 @@
     }
     const row = findItemRow(doc, itemName);
     if (row) result.openedListings = clickViewListings(row);
-    if (!result.openedListings) clickAutomaticBuy(doc);
+    // No exact row yet: leave the search filled so the player can pick manually.
+    // Never click a partial/substring match.
+    if (!result.openedListings && !row) result.reason = result.filledSearch ? 'exact-match-pending' : 'item-not-found';
+    if (!result.openedListings && row) clickAutomaticBuy(doc);
     result.filledQuantity = fillQuantity(doc, quantity);
-    result.ok = result.filledSearch || result.filledQuantity;
-    if (!result.ok) result.reason = 'inputs-not-found';
+    result.ok = result.filledSearch || result.filledQuantity || result.openedListings;
+    if (!result.ok && !result.reason) result.reason = 'inputs-not-found';
     return result;
   }
 
@@ -219,6 +243,7 @@
     findMarketplaceRoot,
     findMarketplaceSearchInput,
     findQuantityInputs,
+    normalizeItemName,
     findItemRow,
     fillQuantity,
     marketplaceIsOpen,
@@ -263,15 +288,23 @@
         return;
       }
 
-      // Listings / quantity inputs often appear a tick after View Listings.
-      setTimeout(function () {
+      // Search results can lag the filter input. Retry briefly for an exact
+      // title match only; never fall back to a substring click.
+      let tries = 0;
+      const retry = function () {
+        tries += 1;
         const again = run();
-        if (!again.filledQuantity) {
-          setTimeout(function () { finish(run()); }, 280);
-        } else {
-          finish(again);
+        if (again.openedListings || tries >= 5) {
+          if (!again.filledQuantity && again.openedListings) {
+            setTimeout(function () { finish(run()); }, 280);
+          } else {
+            finish(again);
+          }
+          return;
         }
-      }, 220);
+        setTimeout(retry, 220);
+      };
+      setTimeout(retry, 220);
     } catch (err) {
       window.postMessage({
         source: 'pixels-companion-market',

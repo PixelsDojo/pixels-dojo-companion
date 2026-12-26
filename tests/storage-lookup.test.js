@@ -91,5 +91,58 @@ test('readWorldPos accepts Phaser x/y and Colyseus position objects', () => {
   assert.strictEqual(storage.readWorldPos({}), null);
 });
 
+test('hover preview hits the current-map chest and formats item quantities', () => {
+  const chests = {
+    here: {
+      storageName: 'Seed chest',
+      landId: 'shareRent',
+      x: 160,
+      y: 96,
+      capturedAt: 1,
+      source: 'selfPlayer',
+      items: [{ itemId: 'itm_popberry', qty: 7 }, { itemId: 'itm_wood', qty: 2 }],
+    },
+    away: {
+      storageName: 'Other land chest',
+      landId: 'pixelsNFTFarm-12',
+      x: 160,
+      y: 96,
+      capturedAt: 1,
+      items: [{ itemId: 'itm_popberry', qty: 99 }],
+    },
+  };
+  const cam = { scrollX: 100, scrollY: 50, worldWidth: 200, worldHeight: 100 };
+  const canvas = { left: 0, top: 0, width: 400, height: 200 };
+  const screen = storage.worldToScreenPoint(160, 96, cam, canvas);
+  const hit = storage.chestUnderPointer(chests, 'shareRent', { x: screen.x, y: screen.y }, cam, canvas);
+  assert.ok(hit);
+  assert.strictEqual(hit.mid, 'here');
+  const preview = storage.formatChestPreview(hit.chest, {
+    mid: hit.mid,
+    nameOf: (id) => id === 'itm_popberry' ? 'Popberry' : 'Wood',
+  });
+  assert.strictEqual(preview.title, 'Seed chest');
+  assert.deepStrictEqual(preview.lines, ['Popberry × 7', 'Wood × 2']);
+  assert.strictEqual(preview.more, 0);
+
+  const miss = storage.chestUnderPointer(chests, 'shareRent', { x: screen.x + 80, y: screen.y + 80 }, cam, canvas);
+  assert.strictEqual(miss, null);
+  const otherMap = storage.chestUnderPointer(chests, 'pixelsNFTFarm-99', { x: screen.x, y: screen.y }, cam, canvas);
+  assert.strictEqual(otherMap, null);
+});
+
+test('unscanned chest preview stays a quiet hint', () => {
+  const preview = storage.formatChestPreview({ storageName: 'Locked chest' }, { mid: 'z9' });
+  assert.strictEqual(preview.hint, 'Open chest to preview');
+  assert.strictEqual(preview.lines.length, 0);
+});
+
+test('chest tooltip clamps inside the viewport above the chest', () => {
+  const box = storage.chestTooltipRect({ x: 20, y: 30 }, { width: 160, height: 72 }, { width: 1366, height: 768 });
+  assert.ok(box.left >= 8);
+  assert.ok(box.top >= 8);
+  assert.ok(box.left + box.width <= 1366 - 8);
+});
+
 console.log('\n' + (passed + failed) + ' tests: ' + passed + ' passed, ' + failed + ' failed.');
 if (failed > 0) process.exit(1);

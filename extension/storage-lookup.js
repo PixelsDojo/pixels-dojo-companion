@@ -139,14 +139,112 @@
     return { left, top, width, height, mode };
   }
 
+  const CHEST_HIT_WORLD = 28;
+  const TOOLTIP_CAP = 8;
+
+  function chestLabel(chest, mid) {
+    if (!chest) return mid ? ('Chest ' + mid) : 'Chest';
+    return chest.storageName || chest.entityType || (mid ? ('Chest ' + mid) : 'Chest');
+  }
+
+  function chestOnMap(chest, currentMapId) {
+    if (!chest) return false;
+    if (!currentMapId) return true;
+    if (chest.landId == null || chest.landId === '') return true;
+    return String(chest.landId) === String(currentMapId);
+  }
+
+  /**
+   * Find the current-map chest under a screen pointer.
+   * Hitbox is about 28 world units, converted through the live camera frame.
+   */
+  function chestUnderPointer(chests, currentMapId, pointer, cam, canvasRect, hitWorld) {
+    if (!pointer || !cam || !canvasRect) return null;
+    const radiusWorld = (typeof hitWorld === 'number' && hitWorld > 0) ? hitWorld : CHEST_HIT_WORLD;
+    const cssPerWorld = (cam.worldWidth > 0 && canvasRect.width > 0)
+      ? canvasRect.width / cam.worldWidth
+      : 1;
+    const radius = Math.max(16, radiusWorld * cssPerWorld);
+    let best = null;
+    const src = chests && typeof chests === 'object' ? chests : {};
+    Object.keys(src).forEach((mid) => {
+      const chest = src[mid];
+      if (!chestOnMap(chest, currentMapId)) return;
+      const raw = readWorldPos(chest);
+      const pos = normalizeWorldPos(raw, cam);
+      if (!pos) return;
+      const screen = worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
+      if (!screen || !screen.onScreen) return;
+      const dist = Math.hypot(pointer.x - screen.x, pointer.y - screen.y);
+      if (dist <= radius && (!best || dist < best.dist)) {
+        best = { mid: String(mid), chest, screen, dist, radius };
+      }
+    });
+    return best;
+  }
+
+  function defaultItemName(itemId) {
+    const id = String(itemId || '');
+    return id.replace(/^itm_/, '').replace(/_/g, ' ') || id;
+  }
+
+  /**
+   * Compact hover preview for one chest.
+   * Unknown / unscanned chests return a quiet "Open chest to preview" hint.
+   */
+  function formatChestPreview(chest, opts) {
+    const cap = (opts && opts.cap) || TOOLTIP_CAP;
+    const nameOf = (opts && typeof opts.nameOf === 'function') ? opts.nameOf : defaultItemName;
+    const mid = opts && opts.mid;
+    const title = chestLabel(chest, mid);
+    const items = (chest && Array.isArray(chest.items)) ? chest.items : null;
+    if (!chest || items == null || (items.length === 0 && chest.capturedAt == null && chest.source == null)) {
+      return { title, lines: [], more: 0, hint: 'Open chest to preview', empty: true };
+    }
+    if (items.length === 0) {
+      return { title, lines: [], more: 0, hint: 'Empty', empty: true };
+    }
+    const lines = items.slice(0, cap).map((it) => {
+      const id = it && (it.itemId || it.id);
+      const qty = Number(it && (it.qty ?? it.quantity)) || 0;
+      return nameOf(id) + ' × ' + qty;
+    });
+    return {
+      title,
+      lines,
+      more: Math.max(0, items.length - cap),
+      hint: null,
+      empty: false,
+    };
+  }
+
+  function chestTooltipRect(anchor, size, viewport) {
+    const vw = viewport && viewport.width ? viewport.width : 1280;
+    const vh = viewport && viewport.height ? viewport.height : 720;
+    const w = size && size.width ? size.width : 160;
+    const h = size && size.height ? size.height : 72;
+    let left = (anchor && anchor.x ? anchor.x : 0) - w / 2;
+    let top = (anchor && anchor.y ? anchor.y : 0) - h - 18;
+    left = Math.max(8, Math.min(vw - w - 8, left));
+    top = Math.max(8, Math.min(vh - h - 8, top));
+    return { left, top, width: w, height: h };
+  }
+
   return {
     HUD_TOP_SAFE,
     WIDE_DOCK_MIN_WIDTH,
+    CHEST_HIT_WORLD,
+    TOOLTIP_CAP,
     itemQtyInChest,
     findChestsWithItem,
     readWorldPos,
     normalizeWorldPos,
     worldToScreenPoint,
     dockStorageRect,
+    chestLabel,
+    chestOnMap,
+    chestUnderPointer,
+    formatChestPreview,
+    chestTooltipRect,
   };
 });
