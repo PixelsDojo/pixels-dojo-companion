@@ -129,6 +129,125 @@ test('companion requests include verbosity and stay backward compatible', () => 
   assert.ok(contentJs.includes("const BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion'"));
 });
 
+test('extension version is 0.3.5 in manifest and injected.js', () => {
+  assert.strictEqual(manifest.version, '0.3.5');
+  assert.ok(injectedJs.includes("const _EXT_VERSION = '0.3.5'"));
+});
+
+test('coexist and marketplace helper scripts are packaged', () => {
+  assert.ok(existsExt('coexist-hooks.js'));
+  assert.ok(existsExt('market-filter.js'));
+  assert.ok(existsExt('storage-lookup.js'));
+  assert.ok(existsExt('companion-layout.js'));
+  assert.ok(existsExt('companion-scroll.js'));
+  assert.ok(manifest.content_scripts[0].js[0] === 'companion-scroll.js', 'wheel guard must load at document_start before the UI');
+  const wars = (manifest.web_accessible_resources || []).flatMap(g => g.resources || []);
+  assert.ok(wars.includes('coexist-hooks.js'));
+  assert.ok(wars.includes('market-filter.js'));
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'coexist-hooks.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'market-filter.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'storage-lookup.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'companion-layout.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'companion-scroll.js')], { stdio: 'pipe' });
+});
+
+test('network hooks chain and re-wrap instead of capturing fetch once', () => {
+  assert.ok(injectedJs.includes('PxCompanionCoexist'), 'injected.js should use coexistence helpers');
+  assert.ok(injectedJs.includes('installNetworkHooks'), 'injected.js should install chaining hooks');
+  assert.ok(injectedJs.includes('findGameplayScene'), 'injected.js should find the gameplay scene robustly');
+  assert.ok(!injectedJs.includes('const _origFetch = window.fetch;'),
+    'fetch should no longer be captured once without re-chaining');
+});
+
+test('companion chat panel default size is compact', () => {
+  assert.ok(contentJs.includes('width: min(296px, calc(100vw - 24px))'), 'panel width should stay slim and side-tucked');
+  assert.ok(contentJs.includes('clampPanelToViewport'), 'panel should clamp inside the viewport');
+  assert.ok(contentJs.includes('px-sprite-shown'), 'Torii launcher should hide whenever Pixin is visible');
+  assert.ok(contentJs.includes('syncToriiVisibility'), 'Torii visibility should follow spriteShown');
+  assert.ok(contentJs.includes('toriiShouldHide'), 'Torii and Pixin should be mutually exclusive');
+  assert.ok(contentJs.includes("'Depixel Klein'"), 'companion UI should use Pixels Depixel Klein');
+  assert.ok(!contentJs.includes('Press Start 2P'), 'companion UI should not use wide Press Start 2P');
+  assert.ok(contentJs.includes('--px-font-body-family'), 'message body should use the companion font stack');
+  assert.ok(contentJs.includes('SPRITE_PANEL_INSET') || contentJs.includes('panelLeft + 24'), 'sprite should align to the speech bubble left edge');
+  assert.ok(contentJs.includes('pinCompanionToSide'), 'sprite should stay side-pinned');
+  assert.ok(injectedJs.includes('cameraWidth'), 'cameraFrame should include Phaser camera width');
+  assert.ok(injectedJs.includes('playerDisplayHeight'), 'cameraFrame should include live avatar height');
+  assert.ok(contentJs.includes('offsetY: 100'), 'fallback sprite pin should sit above the cliff');
+  assert.ok(contentJs.includes('tuckPanelToSide'), 'panel should tuck to the side edge');
+  assert.ok(contentJs.includes('max-height: 188px'), 'messages area should stay compact');
+  assert.ok(contentJs.includes('--px-font-ui: 12px'), 'UI tabs should use the 12px type scale');
+  assert.ok(contentJs.includes('--px-font-body: 13px'), 'body text should use the 13px type scale');
+  assert.ok(contentJs.includes('min-height: 28px'), 'header tabs should have 28px tap targets');
+  assert.ok(contentJs.includes('HUD_TOP_SAFE'), 'panel positioning should leave room for the game HUD');
+  assert.ok(contentJs.includes('data-persona="pixin"'));
+  assert.ok(contentJs.includes('data-verbosity="quiet"'));
+  assert.ok(contentJs.includes('id="px-send"'));
+});
+
+test('chat header is a compact Menu pop-out while chatting', () => {
+  assert.ok(contentJs.includes('id="px-menu-btn"'));
+  assert.ok(contentJs.includes('id="px-menu-popout"'));
+  assert.ok(contentJs.includes('id="px-companion-name"'));
+  assert.ok(contentJs.includes('☰ Menu'));
+  assert.ok(contentJs.includes('wireCompanionMenu'));
+  assert.ok(contentJs.includes('nextMenuState'));
+  assert.ok(contentJs.includes('id="px-close-btn"'));
+  assert.ok(contentJs.includes('data-persona="pixin"'));
+  assert.ok(contentJs.includes('data-verbosity="quiet"'));
+  assert.ok(contentJs.includes('id="px-storage-btn"'));
+  assert.ok(contentJs.includes('id="px-taskboard-btn"'));
+});
+
+test('Taskboard drawer and Marketplace click-to-filter are present', () => {
+  assert.ok(contentJs.includes('id="px-taskboard-btn"'));
+  assert.ok(contentJs.includes('id="px-taskboard-drawer"'));
+  assert.ok(contentJs.includes('filterMarketplace'));
+  assert.ok(contentJs.includes('Open the Marketplace, then click the item again'));
+  const marketJs = read('extension/market-filter.js');
+  assert.ok(marketJs.includes('setReactInputValue'));
+  assert.ok(marketJs.includes("new Ev('input'"));
+  assert.ok(marketJs.includes('taskboardBuyNeed'));
+});
+
+test('storage window docks to the chat panel instead of screen center', () => {
+  assert.ok(contentJs.includes('updateStorageDock'), 'storage should reposition with the chat panel');
+  assert.ok(contentJs.includes('dockStorageRect'), 'storage dock helper should be used');
+  assert.ok(!contentJs.includes('align-items: center; justify-content: center;\n        }\n        #px-storage-modal.px-modal-visible'),
+    'storage modal should no longer be a centered fullscreen overlay');
+  assert.ok(contentJs.includes('pointer-events: none'), 'storage overlay chrome should not block the game');
+  const lookupJs = read('extension/storage-lookup.js');
+  assert.ok(lookupJs.includes('beside-right'));
+  assert.ok(lookupJs.includes('WIDE_DOCK_MIN_WIDTH'));
+  assert.ok(manifest.content_scripts[0].js.includes('storage-lookup.js'));
+  assert.ok(manifest.content_scripts[0].js.includes('companion-layout.js'));
+  assert.ok(contentJs.includes('companionSpriteMetrics'));
+  assert.ok(contentJs.includes('id="px-storage-back"'));
+  assert.ok(contentJs.includes('rgba(255, 250, 242, 0.68)'), 'chat bubbles should be semi-transparent');
+  assert.ok(contentJs.includes('backdrop-filter: blur(4px)'), 'chat chrome should blur the map underneath');
+  assert.ok(contentJs.includes('#px-storage-content'), 'storage list container should exist');
+  assert.ok(contentJs.includes('overscroll-behavior: contain'), 'storage list should contain wheel scrolling');
+  assert.ok(contentJs.includes('companion-scroll.js') || read('extension/companion-scroll.js').includes('capture: true'), 'storage wheel events should be captured before the game canvas');
+  assert.ok(contentJs.includes('flex: 1 1 0% !important'), 'storage list should be a bounded flex scroller');
+  assert.ok(contentJs.includes('overflow-y: auto !important'), 'storage list should scroll vertically');
+  assert.ok(contentJs.includes('id="px-chest-tooltip"') || contentJs.includes("chestTip.id = 'px-chest-tooltip'"), 'hover chest tooltip should be created');
+  assert.ok(contentJs.includes('pointer-events: none'), 'chest tooltip and highlight layer must not block chest clicks');
+  assert.ok(contentJs.includes('chestUnderPointer'), 'hover preview should hit-test chests');
+  const marketJsExact = read('extension/market-filter.js');
+  assert.ok(marketJsExact.includes('rowItemTitle(row) === needle'), 'Marketplace matching must be exact');
+  assert.ok(!marketJsExact.includes('label.includes(needle)'), 'Marketplace matching must not use substring includes');
+  assert.ok(contentJs.includes('id="px-tb-back"') || contentJs.includes("px-tb-back"));
+});
+
+test('clicking a storage item looks up and highlights matching chests', () => {
+  assert.ok(contentJs.includes('toggleStorageItemLookup'));
+  assert.ok(contentJs.includes('findChestsWithItem'));
+  assert.ok(contentJs.includes('px-chest-highlight-layer'));
+  assert.ok(contentJs.includes('px-chest-marker'));
+  assert.ok(contentJs.includes('Clear highlight'));
+  assert.ok(injectedJs.includes('_readChestWorldPos'), 'injected.js should read chest world positions');
+  assert.ok(injectedJs.includes('ctx.mapId'), 'player context should include the current map id');
+});
+
 test('root release zip is not required in git', () => {
   const gitignore = read('.gitignore');
   assert.ok(gitignore.includes('release/'), '.gitignore should ignore release/');

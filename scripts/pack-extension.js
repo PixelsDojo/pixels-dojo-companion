@@ -144,13 +144,18 @@ function main() {
   validateManifest(manifest);
   syntaxCheck('content.js');
   syntaxCheck('injected.js');
+  syntaxCheck('coexist-hooks.js');
+  syntaxCheck('market-filter.js');
+  syntaxCheck('storage-lookup.js');
+  syntaxCheck('companion-layout.js');
+  syntaxCheck('companion-scroll.js');
 
   const zipPath = buildZip(manifest.version);
   const entries = inspectZip(zipPath);
   const topLevel = [...new Set(entries.map(e => e.split('/')[0]))].sort();
 
   console.log('pack-extension: manifest OK (MV3, version ' + manifest.version + ')');
-  console.log('pack-extension: node --check passed for content.js and injected.js');
+  console.log('pack-extension: node --check passed for content.js, injected.js, coexist-hooks.js, market-filter.js, storage-lookup.js, companion-layout.js, companion-scroll.js');
   console.log('pack-extension: wrote ' + path.relative(ROOT, zipPath));
   console.log('pack-extension: zip root entries: ' + topLevel.join(', '));
   console.log('pack-extension: manifest.json is at the zip root');

@@ -46,16 +46,27 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Inject injected.js into the page's own JS context.
+  // Inject page scripts into the PAGE's own JS context, in order:
+  //   coexist-hooks.js → market-filter.js → injected.js
   // ---------------------------------------------------------------------------
-  const script = document.createElement('script');
-  script.src = chrome.runtime.getURL('injected.js');
-  // Remove the tag from the DOM once the script has loaded — it has already
-  // executed by then and leaving it in serves no purpose.
-  script.onload = () => script.remove();
-  // document.head may not exist yet at document_start; fall back to
-  // document.documentElement (the <html> tag), which always exists.
-  (document.head || document.documentElement).appendChild(script);
+  function injectPageScript(file, onload) {
+    const script = document.createElement('script');
+    script.src = chrome.runtime.getURL(file);
+    script.onload = () => {
+      script.remove();
+      if (typeof onload === 'function') onload();
+    };
+    script.onerror = () => {
+      console.error(TAG, 'failed to inject', file);
+      if (typeof onload === 'function') onload();
+    };
+    (document.head || document.documentElement).appendChild(script);
+  }
+  injectPageScript('coexist-hooks.js', () => {
+    injectPageScript('market-filter.js', () => {
+      injectPageScript('injected.js');
+    });
+  });
 
   // ---------------------------------------------------------------------------
   // Storage helpers — thin promise wrappers around chrome.storage.local,
@@ -333,6 +344,8 @@
             landId:      data.landId      ?? null,
             entityType:  data.entityType  ?? null,
             source:      data.source      ?? null,
+            x:           typeof data.x === 'number' ? data.x : null,
+            y:           typeof data.y === 'number' ? data.y : null,
           };
           await storageSetKey(`chestCache_${mid}`, chestVal);
           // Also persist to backend so data survives reinstall
@@ -423,6 +436,10 @@
     // Reject messages that didn't originate in this tab's top-level window.
     if (event.source !== window) return;
     // Reject anything that isn't tagged as ours.
+    if (event.data && event.data.source === 'pixels-companion-market') {
+      companion.onMarketFilterResult(event.data.data);
+      return;
+    }
     if (!event.data || event.data.source !== 'pixels-companion') return;
 
     const { category, data } = event.data;
@@ -449,7 +466,7 @@
   // ---------------------------------------------------------------------------
   const companion = (() => {
     let latestPlayerContext = null;
-    let latestCameraFrame   = null; // {scrollX, scrollY, worldWidth, worldHeight, zoom}
+    let latestCameraFrame   = null; // {scrollX, scrollY, worldWidth, worldHeight, zoom, cameraWidth, cameraHeight, playerDisplayHeight}
 
     // ---- Map zoom ------------------------------------------------------------
     // The game's camera zoom (read-only, from injected.js). At BASE_ZOOM Pixin
@@ -458,7 +475,7 @@
     // zoom / BASE_ZOOM, so he keeps the same size and distance compared with the
     // player's character. The speech bubble never scales.
     const BASE_ZOOM       = 1;      // the game's normal zoom
-    const MIN_SIZE_FACTOR = 0.375;  // never smaller than 48 px tall (stays clickable)
+    const MIN_SIZE_FACTOR = 0.375;  // kept for distance fallback only
     const MAX_FACTOR      = 4;
     let zoomFactor        = 1;      // smoothed factor used for drawing
     let zoomLastTick      = 0;
@@ -490,8 +507,19 @@
       return zoomFactor;
     }
 
-    // Distance factor = the real zoom factor; size factor has a floor.
+    // Distance factor = the real zoom factor; size now comes from companionSpriteMetrics.
     function sizeFactor() { return Math.max(MIN_SIZE_FACTOR, zoomFactor); }
+
+    function spriteMetrics(cam) {
+      const canvas = document.querySelector('canvas');
+      const rect = canvas ? canvas.getBoundingClientRect() : null;
+      if (window.PxCompanionLayout && typeof window.PxCompanionLayout.companionSpriteMetrics === 'function') {
+        // Pass the smoothed zoom so size eases with in-game zoom instead of jumping.
+        return window.PxCompanionLayout.companionSpriteMetrics(cam, rect, zoomFactor);
+      }
+      const ks = sizeFactor();
+      return { visW: 36 * ks, visH: 48 * ks, scale: 0.75 * ks, offsetX: 24, offsetY: 100, cssPerWorld: ks };
+    }
 
     // Where Pixin was drawn this frame (screen px), shared with the panel so the
     // bubble always follows his head.
@@ -657,6 +685,10 @@
           box-shadow: 0 0 0 3px ${ACCENT_LIME}77, 0 2px 10px rgba(0,0,0,0.45);
           animation: none;
         }
+        #px-companion-toggle.px-chat-open,
+        #px-companion-toggle.px-sprite-shown {
+          display: none !important;
+        }
         #px-companion-toggle img {
           width: 36px;
           height: 36px;
@@ -673,8 +705,8 @@
           height: 64px;
           background-repeat: no-repeat;
           image-rendering: pixelated;
-          /* --px-s = 2 × map-zoom factor, set every frame by updateFloatSprite() */
-          transform: scale(var(--px-s, 2));
+          /* --px-s matches a Pixels avatar using camera zoom + canvas CSS scale */
+          transform: scale(var(--px-s, 0.75));
           transform-origin: bottom center;
           z-index: 99997;
           cursor: pointer;
@@ -691,17 +723,30 @@
         /* ── Panel — transparent container, positioned above sprite by JS ── */
         #px-companion-panel {
           position: fixed;
-          width: min(448px, 92vw);
+          width: min(296px, calc(100vw - 24px));
+          max-width: min(296px, calc(100vw - 24px));
+          box-sizing: border-box;
+          right: 12px;
+          --px-font-meta: 11px;
+          --px-font-ui: 12px;
+          --px-font-body: 13px;
+          --px-font-title: 14px;
+          --px-font-body-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          --px-radius: 8px;
+          --px-surface: #fffaf2;
+          --px-ink: #222;
+          --px-accent: #622aff;
           z-index: 99998;
           display: none;
           flex-direction: column;
           align-items: stretch;
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
           bottom: 200px;
           left: 50%;
           transform: translateX(-50%);
-          max-height: calc(100vh - 220px); /* fallback; JS overrides per-frame */
-          overflow: hidden; /* enforce max-height so #px-messages can scroll */
+          max-height: min(340px, calc(100vh - 168px)); /* fallback; JS overrides per-frame */
+          overflow: visible; /* menu pop-out can extend; #px-messages still scrolls */
         }
         #px-companion-panel.px-visible { display: flex; }
 
@@ -710,8 +755,9 @@
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 4px;
-          margin-bottom: 5px;
+          gap: 6px;
+          margin-bottom: 6px;
+          flex-wrap: wrap;
         }
 
         /* ── Persona text tabs ──────────────────────────────────────────── */
@@ -721,18 +767,21 @@
           flex-shrink: 0;
         }
         .px-persona-tab {
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 6px;
-          color: #222;
+          color: #1a1a1a;
           font-family: inherit;
-          font-size: 7px;
+          font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 3px 5px;
+          padding: 5px 6px;
+          min-height: 28px;
           white-space: nowrap;
-          box-shadow: 2px 2px 0 #222;
+          box-shadow: 1px 1px 0 #222;
           transition: background 0.12s;
-          line-height: 1;
+          line-height: 1.1;
         }
         .px-persona-tab:hover { background: #f0e6d4; }
         .px-persona-tab-active {
@@ -750,44 +799,50 @@
           flex-shrink: 0;
         }
         .px-hdr-btn {
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 6px;
-          color: #222;
+          color: #1a1a1a;
           font-family: inherit;
-          font-size: 7px;
+          font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 3px 5px;
+          padding: 5px 6px;
+          min-height: 28px;
           white-space: nowrap;
-          box-shadow: 2px 2px 0 #222;
+          box-shadow: 1px 1px 0 #222;
           transition: background 0.12s;
-          line-height: 1;
+          line-height: 1.1;
         }
         .px-hdr-btn:hover { background: #f0e6d4; }
         #px-verbosity-row {
           display: flex;
           align-items: center;
           gap: 3px;
-          margin: 0 0 5px;
+          margin: 0 0 3px;
         }
         .px-verb-label {
           color: #fffaf2;
-          font-size: 6px;
+          font-size: var(--px-font-meta);
           text-shadow: 1px 1px 0 #222;
           margin-right: 2px;
         }
         .px-verb-tab {
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 6px;
-          color: #222;
+          color: #1a1a1a;
           font-family: inherit;
-          font-size: 6px;
+          font-size: var(--px-font-ui);
           cursor: pointer;
-          padding: 2px 4px;
+          padding: 5px 6px;
+          min-height: 28px;
           white-space: nowrap;
           box-shadow: 1px 1px 0 #222;
-          line-height: 1;
+          line-height: 1.1;
         }
         .px-verb-tab:hover { background: #f0e6d4; }
         .px-verb-tab-active {
@@ -799,6 +854,50 @@
         }
         #px-dismiss-all-btn:hover { background: #ffe0e0; border-color: #c44; box-shadow: 2px 2px 0 #c44; }
         #px-close-btn:hover { background: #f0e6d4; }
+        #px-companion-name {
+          display: flex; align-items: center; gap: 6px;
+          color: #1a1a1a; font-size: var(--px-font-ui);
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          border: 2px solid #222; border-radius: 6px;
+          padding: 5px 8px; min-height: 28px; box-sizing: border-box;
+          box-shadow: 1px 1px 0 #222;
+        }
+        .px-name-dot {
+          width: 10px; height: 10px; border-radius: 50%;
+          background: #C6F432; border: 2px solid #222; flex-shrink: 0;
+        }
+        #px-menu-wrap { position: relative; }
+        #px-menu-btn { min-width: 64px; }
+        #px-menu-popout {
+          display: none;
+          position: absolute;
+          right: 0;
+          top: calc(100% + 2px);
+          width: min(280px, 84vw);
+          padding: 10px 8px 8px;
+          background: var(--px-surface);
+          border: 2px solid #222;
+          border-radius: 10px;
+          box-shadow: 3px 3px 0 #222;
+          z-index: 5;
+          flex-direction: column;
+          gap: 8px;
+        }
+        #px-menu-popout::before {
+          content: '';
+          position: absolute;
+          left: 0; right: 0; top: -10px; height: 10px;
+        }
+        #px-menu-wrap.px-menu-open #px-menu-popout,
+        #px-menu-popout.px-menu-open { display: flex; }
+        #px-menu-popout #px-persona-row,
+        #px-menu-popout #px-verbosity-row,
+        #px-menu-popout #px-menu-actions {
+          display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+        }
+        #px-menu-popout .px-verb-label { color: #222; text-shadow: none; }
         #px-premium-btn {
           background: rgba(98,42,255,0.08);
           border-color: rgba(98,42,255,0.5);
@@ -829,9 +928,10 @@
           padding: 18px 20px;
           max-width: 300px;
           width: calc(100vw - 40px);
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
-          font-size: 9px;
-          line-height: 1.7;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
+          font-size: 13px;
+          line-height: 1.45;
           position: relative;
         }
         #px-premium-modal-close {
@@ -849,7 +949,7 @@
         }
         #px-premium-modal-close:hover { color: #622aff; }
         #px-premium-modal h3 {
-          font-size: 9px;
+          font-size: 14px;
           margin: 0 0 10px;
           color: rgba(98,42,255,0.9);
         }
@@ -865,18 +965,19 @@
           border-radius: 6px;
           padding: 4px 8px;
           color: rgba(98,42,255,0.9);
-          font-size: 8px;
+          font-size: 12px;
         }
 
         /* ── Messages scroll area ───────────────────────────────────────── */
         #px-messages {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: 4px;
           flex: 1 1 auto;
           min-height: 0;
+          max-height: 188px;
           overflow-y: scroll !important;
-          padding: 2px 8px 8px 2px;
+          padding: 2px 6px 6px 2px;
         }
         #px-messages::-webkit-scrollbar {
           display: block !important;
@@ -901,31 +1002,37 @@
 
         /* ── Empty state placeholder ────────────────────────────────────── */
         .px-empty {
-          background: #fffaf2;
-          color: rgba(0,0,0,0.4);
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          color: #1a1a1a;
           border: 2px solid #ccc;
           border-radius: 10px;
           padding: 8px 10px;
-          font-size: 10px;
+          font-family: var(--px-font-body-family);
+          font-size: var(--px-font-body);
           text-align: center;
           font-style: italic;
-          line-height: 1.6;
+          line-height: 1.45;
           align-self: flex-start;
-          max-width: min(436px, calc(92vw - 12px));
+          max-width: min(280px, calc(84vw - 12px));
         }
 
         /* ── Speech bubble ──────────────────────────────────────────────── */
         .px-msg {
-          background: #fffaf2;
-          color: #111;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          color: #1a1a1a;
           border: 2px solid #222;
           border-radius: 10px;
           padding: 8px 10px;
-          max-width: min(436px, calc(92vw - 12px));
+          max-width: min(280px, calc(84vw - 12px));
           word-wrap: break-word;
           white-space: pre-line;
-          font-size: 10px;
-          line-height: 1.6;
+          font-family: var(--px-font-body-family);
+          font-size: var(--px-font-body);
+          line-height: 1.45;
           font-weight: 400;
           position: relative;
           box-shadow: 3px 3px 0 #222;
@@ -949,7 +1056,7 @@
         /* Lives outside #px-messages so it is never clipped by overflow.    */
         #px-panel-tail {
           align-self: flex-start;
-          margin-left: 20px;
+          margin-left: 17px;
           margin-top: -2px;
           flex-shrink: 0;
           width: 0;
@@ -968,25 +1075,32 @@
           height: 0;
           border-left: 5px solid transparent;
           border-right: 5px solid transparent;
-          border-top: 9px solid #fffaf2;
+          border-top: 9px solid rgba(255, 250, 242, 0.68);
         }
 
         /* ── Input row ──────────────────────────────────────────────────── */
+        #px-companion-panel, #px-companion-panel * { box-sizing: border-box; }
         #px-input-row {
           display: flex;
           align-items: center;
           gap: 5px;
-          margin-top: 6px;
+          margin-top: 4px;
+          width: 100%;
+          min-width: 0;
         }
         #px-input {
           flex: 1;
-          background: #fffaf2;
+          min-width: 0;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 8px;
-          color: #222;
-          font-family: inherit;
-          font-size: 10px;
-          padding: 5px 8px;
+          color: #1a1a1a;
+          font-family: var(--px-font-body-family);
+          font-size: var(--px-font-body);
+          padding: 7px 8px;
+          min-height: 32px;
           outline: none;
           box-sizing: border-box;
           box-shadow: 2px 2px 0 #222;
@@ -998,10 +1112,12 @@
         #px-input:disabled { opacity: 0.5; }
         #px-input::placeholder { color: rgba(0,0,0,0.3); }
         #px-send {
-          width: 30px;
-          height: 30px;
+          width: 32px;
+          height: 32px;
           flex-shrink: 0;
-          background: #fffaf2;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           border: 2px solid #222;
           border-radius: 8px;
           color: #222;
@@ -1020,13 +1136,69 @@
         }
         #px-send:disabled { opacity: 0.25; cursor: default; }
         #px-pin-btn {
-          width: 30px; height: 30px; flex-shrink: 0;
-          background: #fffaf2; border: 2px solid #222; border-radius: 8px;
-          color: #222; font-size: 14px; cursor: pointer;
+          width: 32px; height: 32px; flex-shrink: 0;
+          background: rgba(255, 250, 242, 0.68);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          border: 2px solid #222; border-radius: 8px;
+          color: #1a1a1a; font-size: 14px; cursor: pointer;
           display: flex; align-items: center; justify-content: center;
           padding: 0; box-shadow: 2px 2px 0 #222; transition: background 0.12s;
         }
         #px-pin-btn:hover { background: rgba(98,42,255,0.12); border-color: rgba(98,42,255,0.8); }
+        #px-taskboard-drawer {
+          display: none;
+          flex-direction: column;
+          gap: 6px;
+          position: absolute;
+          inset: 0;
+          z-index: 3;
+          overflow-y: auto;
+          background: var(--px-surface);
+          border: 2px solid #222;
+          border-radius: 10px;
+          padding: 8px;
+          box-shadow: 3px 3px 0 #222;
+        }
+        #px-taskboard-drawer.px-tb-open { display: flex; }
+        #px-taskboard-drawer .px-tb-head {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
+        #px-taskboard-drawer .px-tb-title {
+          font-size: var(--px-font-title);
+          color: #222;
+          margin: 0;
+        }
+        #px-taskboard-drawer .px-tb-back {
+          background: #fffaf2; border: 2px solid #222; border-radius: 6px;
+          font-family: inherit; font-size: var(--px-font-ui); cursor: pointer;
+          min-height: 28px; padding: 4px 8px;
+        }
+        #px-taskboard-drawer .px-tb-empty,
+        #px-taskboard-drawer .px-tb-hint {
+          font-size: var(--px-font-meta);
+          color: #555;
+          line-height: 1.4;
+        }
+        .px-tb-item {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
+          width: 100%;
+          background: #fff;
+          border: 1.5px solid #222;
+          border-radius: 6px;
+          color: #222;
+          font-family: inherit;
+          font-size: var(--px-font-ui);
+          cursor: pointer;
+          padding: 7px 8px;
+          min-height: 28px;
+          text-align: left;
+        }
+        .px-tb-item:hover { background: #f0e6d4; }
+        .px-tb-item .px-tb-need { white-space: nowrap; color: #622aff; }
         /* ── Choice buttons (profile setup, morning brief, etc.) ─────────── */
         .px-msg-choices {
           display: flex; flex-wrap: wrap; gap: 4px;
@@ -1034,14 +1206,14 @@
         }
         .px-choice-btn {
           background: rgba(98,42,255,0.1); border: 1.5px solid rgba(98,42,255,0.6);
-          border-radius: 6px; color: rgba(98,42,255,0.95); font-family: inherit;
-          font-size: 9px; cursor: pointer; padding: 4px 8px; white-space: nowrap;
+          border-radius: 6px; color: rgba(98,42,255,0.95); font-family: var(--px-font-body-family);
+          font-size: var(--px-font-body); cursor: pointer; padding: 6px 8px; min-height: 28px; white-space: nowrap;
           box-shadow: 1px 1px 0 rgba(98,42,255,0.3); transition: background 0.1s;
         }
         .px-choice-btn:hover { background: rgba(98,42,255,0.22); }
         .px-profile-input {
           flex: 1; background: #fffaf2; border: 1.5px solid #888; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 9px; padding: 4px 6px;
+          color: #222; font-family: inherit; font-size: var(--px-font-body); padding: 6px 8px;
           outline: none; box-sizing: border-box; min-width: 0;
         }
         .px-profile-input:focus { border-color: rgba(98,42,255,0.8); }
@@ -1066,8 +1238,9 @@
           max-height: calc(100vh - 40px);
           display: flex;
           flex-direction: column;
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
-          font-size: 9px;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
+          font-size: 13px;
           overflow: hidden;
         }
         #px-nb-header {
@@ -1085,7 +1258,7 @@
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 8px;
+          font-size: 12px;
           cursor: pointer;
           padding: 4px 10px;
           box-shadow: 2px 2px 0 #222;
@@ -1123,10 +1296,10 @@
           flex-direction: column;
           gap: 4px;
         }
-        .px-nb-diary-date { font-size: 8px; color: rgba(98,42,255,0.8); margin-bottom: 2px; }
-        .px-nb-diary-text { font-size: 8px; line-height: 1.7; color: #333; white-space: pre-line; }
+        .px-nb-diary-date { font-size: 12px; color: rgba(98,42,255,0.8); margin-bottom: 2px; }
+        .px-nb-diary-text { font-size: 12px; line-height: 1.7; color: #333; white-space: pre-line; }
         .px-nb-diary-rows { display: flex; flex-direction: column; gap: 3px; }
-        .px-nb-diary-row  { display: flex; align-items: center; gap: 4px; font-size: 7px; line-height: 1.4; }
+        .px-nb-diary-row  { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.4; }
         .px-nb-diary-icon { width: 12px; height: 12px; object-fit: contain; image-rendering: pixelated; flex-shrink: 0; }
         .px-nb-diary-gain { color: #1a7a1a; font-weight: bold; }
         .px-nb-diary-loss { color: #c0392b; font-weight: bold; }
@@ -1145,65 +1318,65 @@
         }
         .px-xp-header {
           display: flex; align-items: center; justify-content: space-between;
-          font-size: 9px; color: rgba(30,90,180,0.9);
+          font-size: 13px; color: rgba(30,90,180,0.9);
           border-bottom: 1.5px solid rgba(30,90,180,0.25);
           padding-bottom: 4px; margin-bottom: 2px;
         }
         .px-xp-toggle {
-          font-size: 7px; color: rgba(98,42,255,0.8); cursor: pointer;
+          font-size: 12px; color: rgba(98,42,255,0.8); cursor: pointer;
           background: none; border: none; padding: 0; font-family: inherit;
           text-decoration: underline dotted;
         }
         .px-xp-row {
           display: flex; align-items: center; gap: 4px;
-          font-size: 7px; line-height: 1.4;
+          font-size: 12px; line-height: 1.4;
         }
         .px-xp-skill { color: #333; flex: 1; }
         .px-xp-gain  { color: #1a7a1a; font-weight: bold; margin-left: auto; }
-        .px-xp-lvlup { color: rgba(98,42,255,0.85); font-size: 7px; }
+        .px-xp-lvlup { color: rgba(98,42,255,0.85); font-size: 12px; }
         .px-xp-total {
           display: flex; justify-content: space-between;
-          font-size: 7.5px; font-weight: bold; color: #444;
+          font-size: 12px; font-weight: bold; color: #444;
           border-top: 1px solid #cce0f5; padding-top: 3px; margin-top: 2px;
         }
         .px-nb-pag-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
         .px-nb-pag-btn {
           background: #fffaf2; border: 2px solid #222; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 7px;
+          color: #222; font-family: inherit; font-size: 12px;
           cursor: pointer; padding: 3px 6px; box-shadow: 2px 2px 0 #222;
         }
         .px-nb-pag-btn:hover { background: #f0e6d4; }
-        .px-nb-pag-info { font-size: 7px; color: #666; }
+        .px-nb-pag-info { font-size: 12px; color: #666; }
         .px-nb-section { display: flex; flex-direction: column; gap: 6px; }
         .px-nb-section-header {
-          font-size: 9px; color: rgba(98,42,255,0.9);
+          font-size: 13px; color: rgba(98,42,255,0.9);
           border-bottom: 1.5px solid rgba(98,42,255,0.3);
           padding-bottom: 4px;
         }
         .px-nb-subsection-header {
-          font-size: 8px; color: #555; margin-top: 4px;
+          font-size: 12px; color: #555; margin-top: 4px;
           display: flex; align-items: center; gap: 6px;
         }
-        .px-nb-empty { font-size: 8px; color: rgba(0,0,0,0.4); font-style: italic; padding: 3px 0; }
-        .px-nb-loading { font-size: 8px; color: rgba(0,0,0,0.35); padding: 3px 0; }
+        .px-nb-empty { font-size: 12px; color: rgba(0,0,0,0.4); font-style: italic; padding: 3px 0; }
+        .px-nb-loading { font-size: 12px; color: rgba(0,0,0,0.35); padding: 3px 0; }
         .px-nb-goal-item { display: flex; align-items: center; gap: 6px; }
         .px-nb-goal-check { flex-shrink: 0; cursor: pointer; width: 12px; height: 12px; }
-        .px-nb-goal-text { flex: 1; font-size: 8px; line-height: 1.5; word-break: break-word; }
+        .px-nb-goal-text { flex: 1; font-size: 12px; line-height: 1.5; word-break: break-word; }
         .px-nb-goal-done { text-decoration: line-through; opacity: 0.5; }
         .px-nb-timer-item { display: flex; align-items: center; gap: 6px; }
-        .px-nb-timer-label { flex: 1; font-size: 8px; word-break: break-word; }
+        .px-nb-timer-label { flex: 1; font-size: 12px; word-break: break-word; }
         .px-nb-timer-countdown {
-          font-size: 7px; color: rgba(98,42,255,0.8);
+          font-size: 12px; color: rgba(98,42,255,0.8);
           white-space: nowrap; flex-shrink: 0;
         }
         .px-nb-shopping-item { display: flex; align-items: center; gap: 6px; }
-        .px-nb-shopping-text { flex: 1; font-size: 8px; word-break: break-word; }
-        .px-nb-totals-header { font-size: 7px; color: #555; margin-top: 4px; margin-bottom: 2px; }
-        .px-nb-total-row { font-size: 8px; padding: 1px 0; }
+        .px-nb-shopping-text { flex: 1; font-size: 12px; word-break: break-word; }
+        .px-nb-totals-header { font-size: 12px; color: #555; margin-top: 4px; margin-bottom: 2px; }
+        .px-nb-total-row { font-size: 12px; padding: 1px 0; }
         .px-nb-add-row { display: flex; gap: 4px; align-items: center; }
         .px-nb-input {
           flex: 1; background: #fffaf2; border: 2px solid #222; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 8px; padding: 4px 6px;
+          color: #222; font-family: inherit; font-size: 12px; padding: 4px 6px;
           outline: none; box-sizing: border-box; box-shadow: 2px 2px 0 #222; min-width: 0;
         }
         .px-nb-input:focus { border-color: rgba(98,42,255,0.8); box-shadow: 2px 2px 0 rgba(98,42,255,0.6); }
@@ -1211,7 +1384,7 @@
         .px-nb-add-btn {
           background: rgba(98,42,255,0.1); border: 2px solid rgba(98,42,255,0.7);
           border-radius: 6px; color: rgba(98,42,255,0.9); font-family: inherit;
-          font-size: 7px; cursor: pointer; padding: 4px 8px;
+          font-size: 12px; cursor: pointer; padding: 4px 8px;
           box-shadow: 2px 2px 0 rgba(98,42,255,0.3); flex-shrink: 0; white-space: nowrap;
         }
         .px-nb-add-btn:hover { background: rgba(98,42,255,0.2); }
@@ -1223,7 +1396,7 @@
         .px-nb-calc-btn {
           background: rgba(98,42,255,0.08); border: 1.5px solid rgba(98,42,255,0.4);
           border-radius: 4px; color: rgba(98,42,255,0.8); font-family: inherit;
-          font-size: 7px; cursor: pointer; padding: 2px 6px; line-height: 1;
+          font-size: 12px; cursor: pointer; padding: 2px 6px; line-height: 1;
         }
         .px-nb-calc-btn:hover { background: rgba(98,42,255,0.18); }
 
@@ -1327,7 +1500,7 @@
         #px-float-sprite.px-sprite-goat-trans-left {
           background-image: url('${urls.royagiTrans}');
           background-size: 48px 64px;
-          transform: scale(calc(var(--px-s, 2) * -1), var(--px-s, 2));
+          transform: scale(calc(var(--px-s, 0.75) * -1), var(--px-s, 0.75));
           transform-origin: bottom center;
         }
         /* Royagi walk — 10 frames, 480×64, 250ms/frame */
@@ -1357,26 +1530,34 @@
         /* ── Storage pop-up modal ──────────────────────────────────────────── */
         #px-storage-modal {
           display: none; position: fixed; inset: 0; z-index: 100000;
-          background: rgba(0,0,0,0.55); align-items: center; justify-content: center;
+          background: transparent; align-items: flex-start; justify-content: flex-start;
+          pointer-events: none;
         }
-        #px-storage-modal.px-modal-visible { display: flex; }
+        #px-storage-modal.px-modal-visible { display: block; }
         #px-storage-modal-box {
           background: #fffaf2; border: 2px solid #222; border-radius: 12px;
-          box-shadow: 4px 4px 0 #222; width: min(640px, 97vw);
-          max-height: calc(100vh - 40px); display: flex; flex-direction: column;
-          font-family: 'Press Start 2P', 'VT323', monospace, sans-serif;
-          font-size: 9px; overflow: hidden;
+          box-shadow: 4px 4px 0 #222; width: min(296px, 84vw);
+          max-height: min(420px, calc(100vh - 96px));
+          display: flex !important; flex-direction: column !important; overflow: hidden !important;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
+          font-size: 13px;
+          position: fixed; pointer-events: auto;
+          --px-font-meta: 11px;
+          --px-font-ui: 12px;
+          --px-font-body: 13px;
+          --px-font-title: 14px;
         }
         #px-storage-modal-header {
           display: flex; align-items: center; gap: 6px;
           padding: 10px 12px 8px; border-bottom: 2px solid #222; flex-shrink: 0;
           flex-wrap: wrap;
         }
-        #px-storage-modal-title { font-size: 10px; }
+        #px-storage-modal-title { font-size: var(--px-font-title); }
         .px-storage-mode-btn {
           background: #fffaf2; border: 2px solid #222; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 7px; cursor: pointer;
-          padding: 3px 8px; box-shadow: 2px 2px 0 #222; line-height: 1;
+          color: #222; font-family: inherit; font-size: var(--px-font-ui); cursor: pointer;
+          padding: 6px 8px; min-height: 28px; box-shadow: 2px 2px 0 #222; line-height: 1.1;
         }
         .px-storage-mode-btn:hover { background: #f0e6d4; }
         .px-storage-mode-active {
@@ -1385,7 +1566,7 @@
         }
         #px-storage-search {
           background: #fffaf2; border: 1.5px solid #888; border-radius: 6px;
-          color: #222; font-family: inherit; font-size: 8px; padding: 3px 7px;
+          color: #222; font-family: inherit; font-size: var(--px-font-body); padding: 6px 8px; min-height: 28px;
           outline: none; flex: 1; min-width: 80px; max-width: 180px;
         }
         #px-storage-search:focus { border-color: rgba(98,42,255,0.7); }
@@ -1396,19 +1577,24 @@
         }
         #px-storage-modal-close:hover { color: #622aff; }
         #px-storage-content {
-          flex: 1 1 auto; min-height: 0; overflow-y: auto;
+          flex: 1 1 0% !important; min-height: 0 !important;
+          overflow-y: auto !important; overflow-x: hidden !important;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
+          pointer-events: auto !important;
+          user-select: text;
           padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 12px;
         }
         #px-storage-content::-webkit-scrollbar { display: block !important; width: 10px !important; }
         #px-storage-content::-webkit-scrollbar-track { background: rgba(60,20,140,0.2) !important; border-radius: 5px !important; }
         #px-storage-content::-webkit-scrollbar-thumb { background: rgba(98,42,255,0.4) !important; border-radius: 5px !important; min-height: 40px !important; }
         #px-storage-modal .px-st-section-hdr {
-          font-size: 9px !important; color: rgba(98,42,255,0.9) !important;
+          font-size: var(--px-font-ui) !important; color: rgba(98,42,255,0.9) !important;
           border-bottom: 1.5px solid rgba(98,42,255,0.3) !important; padding-bottom: 4px !important;
           margin-bottom: 5px !important; display: flex !important;
           align-items: center !important; justify-content: space-between !important;
         }
-        #px-storage-modal .px-st-section-count { font-size: 7px !important; color: #888 !important; }
+        #px-storage-modal .px-st-section-count { font-size: var(--px-font-meta) !important; color: #888 !important; }
         #px-storage-modal .px-st-chest {
           background: #fff8ee !important; border: 1.5px solid #ddd !important;
           border-radius: 8px !important; padding: 7px 9px !important;
@@ -1419,10 +1605,10 @@
           display: flex !important; align-items: center !important; gap: 6px !important;
         }
         #px-storage-modal .px-st-chest-name {
-          font-size: 8px !important; color: #333 !important; flex: 1 !important; word-break: break-word !important;
+          font-size: var(--px-font-ui) !important; color: #333 !important; flex: 1 !important; word-break: break-word !important;
         }
         #px-storage-modal .px-st-chest-meta {
-          font-size: 7px !important; color: #888 !important; white-space: nowrap !important; flex-shrink: 0 !important;
+          font-size: var(--px-font-meta) !important; color: #888 !important; white-space: nowrap !important; flex-shrink: 0 !important;
         }
         #px-storage-modal .px-st-items {
           display: flex !important; flex-wrap: wrap !important; gap: 5px !important;
@@ -1437,6 +1623,66 @@
         }
         #px-storage-modal .px-st-item:hover {
           border-color: rgba(98,42,255,0.5) !important; background: #f5f0ff !important;
+        }
+        #px-storage-modal .px-st-item.px-st-item-active {
+          border-color: #622aff !important; background: #efe6ff !important;
+          box-shadow: 0 0 0 2px rgba(98,42,255,0.45) !important;
+        }
+        #px-storage-lookup {
+          display: none; flex-direction: column; gap: 4px;
+          margin: 8px 12px 0; padding: 6px 7px;
+          background: #efe6ff; border: 1.5px solid #622aff; border-radius: 8px;
+          flex: 0 1 auto; max-height: 34%; overflow-y: auto;
+          overscroll-behavior: contain; pointer-events: auto;
+        }
+        #px-storage-lookup.px-st-lookup-open { display: flex; }
+        #px-storage-lookup .px-st-lookup-title { font-size: var(--px-font-ui); color: #222; }
+        #px-storage-lookup .px-st-lookup-row {
+          font-size: var(--px-font-meta); color: #333; line-height: 1.4;
+        }
+        #px-storage-lookup .px-st-lookup-clear {
+          align-self: flex-start; background: #fffaf2; border: 1.5px solid #222;
+          border-radius: 6px; font-family: inherit; font-size: var(--px-font-ui); cursor: pointer;
+          min-height: 28px;
+          padding: 2px 6px;
+        }
+        #px-storage-modal .px-st-chest.px-st-chest-hit {
+          border-color: #622aff !important; box-shadow: 0 0 0 2px rgba(98,42,255,0.35) !important;
+          background: #efe6ff !important;
+        }
+        #px-chest-highlight-layer {
+          position: fixed; inset: 0; pointer-events: none; z-index: 99996;
+        }
+        #px-chest-tooltip {
+          position: fixed; z-index: 99997; pointer-events: none;
+          display: none; max-width: 220px;
+          background: rgba(255, 250, 242, 0.70);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          color: #1a1a1a; border: 2px solid #222; border-radius: 8px;
+          box-shadow: 2px 2px 0 #222;
+          padding: 6px 8px;
+          font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
+          -webkit-font-smoothing: none;
+          font-size: 12px; line-height: 1.35;
+        }
+        #px-chest-tooltip.px-chest-tooltip-visible { display: block; }
+        #px-chest-tooltip .px-chest-tip-title {
+          font-size: 13px; margin-bottom: 3px; color: #1a1a1a;
+        }
+        #px-chest-tooltip .px-chest-tip-line { color: #1a1a1a; }
+        #px-chest-tooltip .px-chest-tip-more,
+        #px-chest-tooltip .px-chest-tip-hint { color: #444; font-size: 11px; }
+        .px-chest-marker {
+          position: absolute; width: 36px; height: 36px; margin-left: -18px; margin-top: -18px;
+          border: 3px solid #C6F432; border-radius: 50%;
+          box-shadow: 0 0 0 3px rgba(98,42,255,0.85), 0 0 16px rgba(198,244,50,0.9);
+          animation: px-chest-pulse 1s ease-out infinite;
+        }
+        @keyframes px-chest-pulse {
+          0%   { transform: scale(0.85); opacity: 1; }
+          70%  { transform: scale(1.25); opacity: 0.55; }
+          100% { transform: scale(0.85); opacity: 1; }
         }
         #px-storage-modal .px-st-icon {
           width: 34px !important; height: 34px !important;
@@ -1457,14 +1703,14 @@
           pointer-events: none !important; display: block !important;
         }
         #px-storage-modal .px-st-chest-empty {
-          font-size: 7px !important; color: #aaa !important; font-style: italic !important;
+          font-size: var(--px-font-meta) !important; color: #aaa !important; font-style: italic !important;
         }
         #px-storage-modal .px-st-empty {
-          font-size: 8px !important; color: rgba(0,0,0,0.4) !important;
+          font-size: var(--px-font-meta) !important; color: rgba(0,0,0,0.4) !important;
           font-style: italic !important; padding: 4px 0 !important;
         }
         .px-st-search-summary {
-          font-size: 8px; color: rgba(98,42,255,0.85); padding: 2px 0;
+          font-size: var(--px-font-meta); color: rgba(98,42,255,0.85); padding: 2px 0;
           border-bottom: 1px solid rgba(98,42,255,0.15); padding-bottom: 6px;
         }
         .px-st-totals-row {
@@ -1476,9 +1722,9 @@
           width: 18px; height: 18px; background: #eee; border-radius: 3px;
           flex-shrink: 0; font-size: 8px; color: #bbb; display: flex; align-items: center; justify-content: center;
         }
-        .px-st-totals-name { flex: 1; font-size: 8px; color: #333; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .px-st-totals-qty { font-size: 8px; font-weight: bold; color: #222; white-space: nowrap; }
-        .px-st-totals-detail { font-size: 6px; color: #888; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+        .px-st-totals-name { flex: 1; font-size: var(--px-font-ui); color: #333; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .px-st-totals-qty { font-size: var(--px-font-ui); font-weight: bold; color: #222; white-space: nowrap; }
+        .px-st-totals-detail { font-size: var(--px-font-meta); color: #888; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
       `;
       (document.head || document.documentElement).appendChild(s);
     }
@@ -1511,24 +1757,37 @@
       panel.id = 'px-companion-panel';
       panel.innerHTML = `
         <div id="px-dismiss-row">
-          <div id="px-persona-row">
-            <button class="px-persona-tab${p === 'pixin' ? ' px-persona-tab-active' : ''}" data-persona="pixin">Pixin</button>
-            <button class="px-persona-tab${p === 'goat'  ? ' px-persona-tab-active' : ''}" data-persona="goat">Royagi</button>
-            <button class="px-persona-tab${p === 'cat'   ? ' px-persona-tab-active' : ''}" data-persona="cat">Nyanko</button>
-            <button class="px-hdr-btn" id="px-premium-btn" title="Premium companions">★</button>
-          </div>
+          <div id="px-companion-name"><span class="px-name-dot"></span><span id="px-companion-name-label">${p === 'goat' ? 'Royagi' : p === 'cat' ? 'Nyanko' : 'Pixin'}</span></div>
           <div id="px-header-right">
-            <button class="px-hdr-btn" id="px-storage-btn">📦 Storage</button>
-            <button class="px-hdr-btn" id="px-diary-btn">Diary</button>
+            <div id="px-menu-wrap">
+              <button class="px-hdr-btn" id="px-menu-btn" title="Companion menu" aria-haspopup="true" aria-expanded="false">☰ Menu</button>
+              <div id="px-menu-popout" role="menu">
+                <div id="px-persona-row">
+                  <button class="px-persona-tab${p === 'pixin' ? ' px-persona-tab-active' : ''}" data-persona="pixin">Pixin</button>
+                  <button class="px-persona-tab${p === 'goat'  ? ' px-persona-tab-active' : ''}" data-persona="goat">Royagi</button>
+                  <button class="px-persona-tab${p === 'cat'   ? ' px-persona-tab-active' : ''}" data-persona="cat">Nyanko</button>
+                </div>
+                <div id="px-verbosity-row" title="How talkative your companion is">
+                  <span class="px-verb-label">Talk</span>
+                  <button class="px-verb-tab${currentVerbosity === 'quiet' ? ' px-verb-tab-active' : ''}" data-verbosity="quiet">Quiet</button>
+                  <button class="px-verb-tab${currentVerbosity === 'normal' ? ' px-verb-tab-active' : ''}" data-verbosity="normal">Normal</button>
+                  <button class="px-verb-tab${currentVerbosity === 'chatty' ? ' px-verb-tab-active' : ''}" data-verbosity="chatty">Chatty</button>
+                </div>
+                <div id="px-menu-actions">
+                  <button class="px-hdr-btn" id="px-taskboard-btn" title="Taskboard orders">Tasks</button>
+                  <button class="px-hdr-btn" id="px-storage-btn" title="Storage">Storage</button>
+                  <button class="px-hdr-btn" id="px-diary-btn">Diary</button>
+                  <button class="px-hdr-btn" id="px-premium-btn" title="Premium companions">★</button>
+                  <button class="px-hdr-btn" id="px-dismiss-all-btn">Dismiss</button>
+                </div>
+              </div>
+            </div>
             <button class="px-hdr-btn" id="px-close-btn" title="Close panel">×</button>
-            <button class="px-hdr-btn" id="px-dismiss-all-btn">Dismiss</button>
           </div>
         </div>
-        <div id="px-verbosity-row" title="How talkative your companion is">
-          <span class="px-verb-label">Talk</span>
-          <button class="px-verb-tab${currentVerbosity === 'quiet' ? ' px-verb-tab-active' : ''}" data-verbosity="quiet">Quiet</button>
-          <button class="px-verb-tab${currentVerbosity === 'normal' ? ' px-verb-tab-active' : ''}" data-verbosity="normal">Normal</button>
-          <button class="px-verb-tab${currentVerbosity === 'chatty' ? ' px-verb-tab-active' : ''}" data-verbosity="chatty">Chatty</button>
+        <div id="px-taskboard-drawer" aria-label="Taskboard orders">
+          <div class="px-tb-title">Taskboard</div>
+          <div class="px-tb-empty">Open your Taskboard once and I will copy the orders here.</div>
         </div>
         <div id="px-messages">
           <div class="px-empty">Ask me anything about Pixels!</div>
@@ -1674,18 +1933,27 @@
       stModal.innerHTML = `
         <div id="px-storage-modal-box">
           <div id="px-storage-modal-header">
-            <span id="px-storage-modal-title">📦 Storage</span>
+            <button class="px-storage-mode-btn" id="px-storage-back" title="Back to chat">← Back</button>
+            <span id="px-storage-modal-title">Storage</span>
             <button class="px-storage-mode-btn px-storage-mode-active" data-mode="browse">Browse</button>
             <button class="px-storage-mode-btn" data-mode="totals">Totals</button>
             <input id="px-storage-search" type="text" placeholder="Search items…" maxlength="80" autocomplete="off"/>
             <button id="px-storage-modal-close" title="Close">×</button>
           </div>
+          <div id="px-storage-lookup"></div>
           <div id="px-storage-content"></div>
         </div>
       `;
       document.body.appendChild(stModal);
+      const chestLayer = document.createElement('div');
+      chestLayer.id = 'px-chest-highlight-layer';
+      document.body.appendChild(chestLayer);
+      const chestTip = document.createElement('div');
+      chestTip.id = 'px-chest-tooltip';
+      chestTip.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(chestTip);
       stModal.querySelector('#px-storage-modal-close').addEventListener('click', closeStorageModal);
-      stModal.addEventListener('click', e => { if (e.target === stModal) closeStorageModal(); });
+      stModal.querySelector('#px-storage-back').addEventListener('click', closeStorageModal);
       stModal.querySelector('#px-storage-modal-header').addEventListener('click', e => {
         const btn = e.target.closest('.px-storage-mode-btn');
         if (!btn) return;
@@ -1701,16 +1969,20 @@
       searchEl.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.preventDefault(); closeStorageModal(); }
       });
+      // Wheel scrolling is handled by companion-scroll.js in capture phase,
+      // before Pixels/Phaser can preventDefault the event for camera zoom.
 
       // ── Event listeners ──────────────────────────────────────────────────
       panel.querySelector('#px-pin-btn').addEventListener('click', showWhatWasDoing);
       toggle.addEventListener('click', handleToriiClick);
       floatSprite.addEventListener('click', togglePanel);
-      panel.querySelector('#px-dismiss-all-btn').addEventListener('click', fullDismiss);
+      panel.querySelector('#px-dismiss-all-btn').addEventListener('click', () => { closeCompanionMenu(); fullDismiss(); });
       panel.querySelector('#px-close-btn').addEventListener('click', closePanel);
-      panel.querySelector('#px-storage-btn').addEventListener('click', openStorageModal);
-      panel.querySelector('#px-diary-btn').addEventListener('click', openNotebook);
-      panel.querySelector('#px-premium-btn').addEventListener('click', togglePremiumModal);
+      panel.querySelector('#px-storage-btn').addEventListener('click', () => { closeCompanionMenu(); openStorageModal(); });
+      panel.querySelector('#px-taskboard-btn').addEventListener('click', () => { closeCompanionMenu(); toggleTaskboardDrawer(); });
+      panel.querySelector('#px-diary-btn').addEventListener('click', () => { closeCompanionMenu(); openNotebook(); });
+      panel.querySelector('#px-premium-btn').addEventListener('click', () => { closeCompanionMenu(); togglePremiumModal(); });
+      wireCompanionMenu(panel);
       panel.querySelector('#px-send').onclick = () => isBusy ? _stopMessage(_pendingQuestion) : sendMessage();
 
       // Persona picker — delegate from the row container
@@ -1743,6 +2015,11 @@
         if (e.key === 'Escape' && storageOpen) {
           e.stopPropagation();
           closeStorageModal();
+          return;
+        }
+        if (e.key === 'Escape' && menuState.open) {
+          e.stopPropagation();
+          closeCompanionMenu();
         }
       }, true);
     }
@@ -1819,10 +2096,22 @@
     // First click (spriteShown === false): reveal the float sprite, open the panel,
     // and trigger the greeting flow via maybeShowGreeting().
     // Subsequent clicks: open (+ greet) if closed, close if already open.
+    function syncToriiVisibility() {
+      const toggle = document.getElementById('px-companion-toggle');
+      if (!toggle) return;
+      const hide = (window.PxCompanionLayout && typeof window.PxCompanionLayout.toriiShouldHide === 'function')
+        ? window.PxCompanionLayout.toriiShouldHide(spriteShown)
+        : spriteShown;
+      toggle.classList.toggle('px-sprite-shown', hide);
+      toggle.classList.toggle('px-chat-open', hide);
+      toggle.style.display = hide ? 'none' : '';
+    }
+
     function handleToriiClick() {
       if (!spriteShown) {
         spriteShown = true;
         document.getElementById('px-float-sprite')?.classList.add('px-float-visible');
+        syncToriiVisibility();
         openPanel();
         maybeShowGreeting();
       } else if (!isOpen) {
@@ -1841,6 +2130,7 @@
       isOpen = true;
       document.getElementById('px-companion-panel')?.classList.add('px-visible');
       document.getElementById('px-companion-toggle')?.classList.add('px-open');
+      syncToriiVisibility();
       // Float sprite stays visible beneath the panel — no hide/show here.
       const input = document.getElementById('px-input');
       if (input) input.focus();
@@ -1848,9 +2138,11 @@
 
     function closePanel() {
       isOpen = false;
+      closeCompanionMenu();
       document.getElementById('px-companion-panel')?.classList.remove('px-visible');
       document.getElementById('px-companion-toggle')?.classList.remove('px-open');
-      // Float sprite was already visible and continues to be — no change needed.
+      // Closing chat leaves Pixin on screen, so the Torii arch stays hidden.
+      syncToriiVisibility();
     }
 
     // Full reset to torii-only state: hides sprite, resets activation flag.
@@ -1859,6 +2151,7 @@
       spriteShown = false;
       document.getElementById('px-float-sprite')?.classList.remove('px-float-visible');
       closePanel();
+      syncToriiVisibility();
     }
 
     // ---- Persona switching ---------------------------------------------------
@@ -1880,12 +2173,68 @@
       document.querySelectorAll('.px-persona-tab').forEach(btn => {
         btn.classList.toggle('px-persona-tab-active', btn.dataset.persona === p);
       });
+      const nameLabel = document.getElementById('px-companion-name-label');
+      if (nameLabel) nameLabel.textContent = p === 'goat' ? 'Royagi' : p === 'cat' ? 'Nyanko' : 'Pixin';
 
       savePersona(p);
 
       // Switching to a different persona while the panel is open immediately
       // triggers that persona's intro (or a casual greeting if already seen).
       if (isOpen && p !== prev) maybeShowGreeting();
+    }
+
+    let menuState = { open: false, pinned: false };
+    let menuCloseTimer = null;
+
+    function applyMenuState() {
+      const wrap = document.getElementById('px-menu-wrap');
+      const pop = document.getElementById('px-menu-popout');
+      const btn = document.getElementById('px-menu-btn');
+      if (wrap) wrap.classList.toggle('px-menu-open', menuState.open);
+      if (pop) pop.classList.toggle('px-menu-open', menuState.open);
+      if (btn) btn.setAttribute('aria-expanded', menuState.open ? 'true' : 'false');
+    }
+
+    function setMenuEvent(event) {
+      const api = window.PxCompanionLayout;
+      menuState = (api && typeof api.nextMenuState === 'function')
+        ? api.nextMenuState(menuState, event)
+        : menuState;
+      applyMenuState();
+    }
+
+    function closeCompanionMenu() {
+      clearTimeout(menuCloseTimer);
+      menuCloseTimer = null;
+      setMenuEvent('item');
+    }
+
+    function wireCompanionMenu(panel) {
+      const wrap = panel.querySelector('#px-menu-wrap');
+      const btn = panel.querySelector('#px-menu-btn');
+      if (!wrap || !btn) return;
+      const openHover = () => {
+        clearTimeout(menuCloseTimer);
+        menuCloseTimer = null;
+        setMenuEvent('hover-enter');
+      };
+      const leaveHover = () => {
+        clearTimeout(menuCloseTimer);
+        menuCloseTimer = setTimeout(() => setMenuEvent('hover-leave'), 180);
+      };
+      wrap.addEventListener('mouseenter', openHover);
+      wrap.addEventListener('mouseleave', leaveHover);
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimeout(menuCloseTimer);
+        setMenuEvent('click-toggle');
+      });
+      document.addEventListener('click', (e) => {
+        if (!menuState.open || !menuState.pinned) return;
+        if (wrap.contains(e.target)) return;
+        setMenuEvent('outside');
+      });
     }
 
     function setVerbosity(v) {
@@ -2013,19 +2362,24 @@
       const screen = worldToScreen(null, null, cam);
       if (!screen) return;
 
-      // Layout box 48×64, scaled from bottom-center by --px-s (2 at normal zoom).
-      // At normal zoom: sprite centre 480 px right of the player, sprite bottom
-      // 320 px below the camera centre (layout left = x + 456, top = y + 256).
-      // Both distances scale with the map zoom; the size has a minimum.
-      const k  = stepZoomFactor(cam);
-      const ks = sizeFactor();
-      const visW = 96 * ks, visH = 128 * ks;
-      // Keep the whole sprite on screen (16 px margin) when a big zoom would
-      // push him past the edge.
+      // Layout box 48×64. Scale from camera zoom × canvas/camera CSS ratio, and
+      // from the live player display height when the scene reports one.
+      // Placement lines Pixin's centre up with the left edge of the right-tucked
+      // speech bubble, 100 px below the player, clamped above the cliff.
+      const k = stepZoomFactor(cam);
+      const metrics = spriteMetrics(cam);
+      const pinned = (window.PxCompanionLayout && typeof window.PxCompanionLayout.pinCompanionToSide === 'function')
+        ? window.PxCompanionLayout.pinCompanionToSide(screen, k, metrics, { width: window.innerWidth, height: window.innerHeight })
+        : null;
+      const visW = metrics.visW, visH = metrics.visH;
       const margin = 16;
-      const cx     = Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, screen.x + 480 * k));
-      const bottom = Math.max(visH + margin, Math.min(window.innerHeight - margin, screen.y + 320 * k));
-      el.style.setProperty('--px-s', (2 * ks).toFixed(4));
+      const panelLeft = (window.PxCompanionLayout && window.PxCompanionLayout.tuckPanelToSide)
+        ? window.PxCompanionLayout.tuckPanelToSide(window.PxCompanionLayout.slimPanelWidth(window.innerWidth), window.innerWidth)
+        : Math.max(12, window.innerWidth - 296 - 12);
+      const cx     = pinned ? pinned.cx : Math.max(visW / 2 + margin, Math.min(window.innerWidth - visW / 2 - margin, Math.max(panelLeft + 24, screen.x + 120)));
+      const clearance = Math.max(120, Math.round(window.innerHeight * 0.18));
+      const bottom = pinned ? pinned.bottom : Math.max(visH + margin, Math.min(window.innerHeight - clearance, screen.y + 100 * k));
+      el.style.setProperty('--px-s', metrics.scale.toFixed(4));
       el.style.left = (cx - 24).toFixed(1) + 'px';
       el.style.top  = (bottom - 64).toFixed(1) + 'px';
       spriteCentreX = cx;
@@ -2046,26 +2400,49 @@
       if (!screen) return;
 
       // The panel (speech bubbles) is NEVER scaled. It follows Pixin's head:
-      // sprite bottom = screen.y + 320·k, visual height = 64 · 2·ks, so
-      // visual top = screen.y + 320·k − 128·ks. Panel bottom sits 8 px above it.
-      // (At normal zoom this is the old screen.y + 184.)
-      // Uses the position updateFloatSprite() drew this frame.
+      // sprite bottom = screen.y + 100·k, clamped above the cliff. Panel bottom
+      // sits 8 px above the sprite head. Uses the position updateFloatSprite()
+      // drew this frame.
       const headY = spriteHeadY != null ? spriteHeadY : screen.y + 192;
       const panelBottom = window.innerHeight - (headY - 8);
 
       // Panel starts 100 px left of Pixin's centre.
       const centreX = spriteCentreX != null ? spriteCentreX : screen.x + 480;
-      const panelLeft = centreX - 100;
-      const clampedLeft = Math.max(8, Math.min(window.innerWidth - 456, panelLeft));
+      const panelWidth = (window.PxCompanionLayout && window.PxCompanionLayout.slimPanelWidth)
+        ? window.PxCompanionLayout.slimPanelWidth(window.innerWidth)
+        : Math.min(296, Math.round(window.innerWidth * 0.84));
+      // Tuck the slim panel to the right edge so the game stays open on laptops.
+      const tuckedLeft = (window.PxCompanionLayout && window.PxCompanionLayout.tuckPanelToSide)
+        ? window.PxCompanionLayout.tuckPanelToSide(panelWidth, window.innerWidth)
+        : Math.max(12, window.innerWidth - panelWidth - 12);
+      const clamped = (window.PxCompanionLayout && window.PxCompanionLayout.clampPanelToViewport)
+        ? window.PxCompanionLayout.clampPanelToViewport(tuckedLeft, panelWidth, window.innerWidth)
+        : { left: tuckedLeft, width: panelWidth };
       const clampedBottom = Math.round(Math.max(10, panelBottom));
 
       panel.style.transform = 'none'; // override CSS translateX(-50%) default
-      panel.style.left   = Math.round(clampedLeft) + 'px';
+      panel.style.left   = Math.round(clamped.left) + 'px';
+      panel.style.width  = Math.round(clamped.width) + 'px';
+      panel.style.right  = 'auto';
       panel.style.bottom = clampedBottom + 'px';
 
-      // Prevent panel from extending above the viewport — let #px-messages scroll.
-      const availableHeight = window.innerHeight - clampedBottom - 10;
-      panel.style.maxHeight = Math.round(Math.max(150, availableHeight)) + 'px';
+      // Tail points down at the left side, above Pixin's head.
+      const tail = document.getElementById('px-panel-tail');
+      if (tail && spriteCentreX != null) {
+        const tailLeft = Math.max(10, Math.min(clamped.width - 28, spriteCentreX - clamped.left - 7));
+        tail.style.marginLeft = Math.round(tailLeft) + 'px';
+      }
+
+      // Keep the compact panel below the game HUD (~72 px) and let #px-messages scroll.
+      // The raised sprite can lift the bubble, so max-height must yield before the
+      // panel top crosses the HUD. Never force 180 px if that would cover the HUD.
+      const HUD_TOP_SAFE = 72;
+      const availableHeight = window.innerHeight - clampedBottom - HUD_TOP_SAFE;
+      const maxPanelH = Math.max(120, Math.min(340, availableHeight));
+      panel.style.maxHeight = Math.round(maxPanelH) + 'px';
+      if (availableHeight < 120) {
+        panel.style.bottom = Math.round(Math.max(10, window.innerHeight - HUD_TOP_SAFE - 120)) + 'px';
+      }
     }
 
     // rAF loop — runs continuously every frame.
@@ -2073,6 +2450,9 @@
       function tick() {
         updateFloatSprite();
         if (isOpen) updatePanelPosition();
+        if (storageOpen) updateStorageDock();
+        if (_storageLookupItemId) updateChestHighlights();
+        if (_chestPointer) updateChestHoverTooltip();
         requestAnimationFrame(tick);
       }
       requestAnimationFrame(tick);
@@ -2779,6 +3159,7 @@
       royagiIntroSeen = !!seenRoyagi;
       nyankoIntroSeen = !!seenNyanko;
       startFloatLoop();
+      wireChestHoverPreview();
     }
 
     if (document.readyState === 'loading') {
@@ -2899,7 +3280,14 @@
     function _stTileEl(id, qty, meta) {
       const tile = document.createElement('div');
       tile.title = _stName(id, meta);
-      tile.style.cssText = 'position:relative;width:46px;height:46px;flex:0 0 46px;display:flex;align-items:center;justify-content:center;background:#f3ead8;border-radius:4px;overflow:visible;box-sizing:border-box;cursor:default;';
+      tile.style.cssText = 'position:relative;width:46px;height:46px;flex:0 0 46px;display:flex;align-items:center;justify-content:center;background:#f3ead8;border-radius:4px;overflow:visible;box-sizing:border-box;cursor:pointer;';
+      tile.dataset.itemId = id;
+      if (_storageLookupItemId && String(_storageLookupItemId) === String(id)) tile.classList.add('px-st-item-active');
+      tile.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleStorageItemLookup(id);
+      });
       tile.addEventListener('mouseenter', () => { tile.style.background = '#e8dfc8'; });
       tile.addEventListener('mouseleave', () => { tile.style.background = '#f3ead8'; });
       const info = meta?.[id];
@@ -2948,15 +3336,336 @@
       return meta?.[itemId]?.name ?? itemId;
     }
 
+    let taskboardDrawerOpen = false;
+    let _marketFilterHintTimer = null;
+
+    function _taskboardBuyNeed(order, ctx) {
+      const need = Number(order && (order.quantityNeeded ?? order.quantity)) || 0;
+      let have = 0;
+      const itemId = order && order.itemId;
+      const inv = (ctx && ctx.inventory) || {};
+      if (itemId && inv[itemId] != null) have += Number(inv[itemId]) || 0;
+      const chests = (ctx && ctx.storageChests) || {};
+      Object.keys(chests).forEach((mid) => {
+        const items = (chests[mid] && chests[mid].items) || [];
+        items.forEach((it) => {
+          const id = it && (it.itemId || it.id);
+          if (itemId && id && String(id) === String(itemId)) have += Number(it.qty ?? it.quantity) || 0;
+        });
+      });
+      return { need, have, buy: Math.max(0, need - have) };
+    }
+
+    function renderTaskboardDrawer() {
+      const drawer = document.getElementById('px-taskboard-drawer');
+      if (!drawer) return;
+      drawer.classList.toggle('px-tb-open', taskboardDrawerOpen);
+      if (!taskboardDrawerOpen) return;
+      const ctx = latestPlayerContext ?? {};
+      const orders = Array.isArray(ctx.taskboard) ? ctx.taskboard.filter(o => o && o.itemName) : [];
+      drawer.innerHTML = '<div class="px-tb-head"><div class="px-tb-title">Tasks</div><button type="button" class="px-tb-back" id="px-tb-back">← Back</button></div><div class="px-tb-hint">Click an item to filter the Marketplace</div>';
+      drawer.querySelector('#px-tb-back')?.addEventListener('click', toggleTaskboardDrawer);
+      if (orders.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'px-tb-empty';
+        empty.textContent = 'Open your Taskboard once and I will copy the orders here.';
+        drawer.appendChild(empty);
+        return;
+      }
+      orders.forEach((order) => {
+        const info = _taskboardBuyNeed(order, ctx);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'px-tb-item';
+        btn.dataset.itemName = order.itemName;
+        btn.dataset.itemId = order.itemId || '';
+        btn.dataset.buy = String(info.buy || info.need || 0);
+        const left = document.createElement('span');
+        left.textContent = order.itemName;
+        const right = document.createElement('span');
+        right.className = 'px-tb-need';
+        right.textContent = info.have > 0
+          ? ('need ' + info.need + ' · buy ' + info.buy)
+          : ('×' + info.need);
+        btn.appendChild(left);
+        btn.appendChild(right);
+        btn.addEventListener('click', () => onTaskboardItemClick(order, info));
+        drawer.appendChild(btn);
+      });
+    }
+
+    function toggleTaskboardDrawer() {
+      taskboardDrawerOpen = !taskboardDrawerOpen;
+      renderTaskboardDrawer();
+    }
+
+    function _showTaskboardHint(text) {
+      const drawer = document.getElementById('px-taskboard-drawer');
+      if (!drawer) return;
+      let hint = drawer.querySelector('.px-tb-hint');
+      if (!hint) {
+        hint = document.createElement('div');
+        hint.className = 'px-tb-hint';
+        drawer.appendChild(hint);
+      }
+      hint.textContent = text;
+      clearTimeout(_marketFilterHintTimer);
+      _marketFilterHintTimer = setTimeout(() => { hint.remove(); }, 5000);
+    }
+
+    function onTaskboardItemClick(order, info) {
+      const qty = (info && (info.buy || info.need)) || order.quantityNeeded || 0;
+      const label = (order.itemName || 'item') + (qty ? (' ×' + qty) : '');
+      try { navigator.clipboard?.writeText(label); } catch (_) {}
+      window.postMessage({
+        source: 'pixels-companion-ui',
+        category: 'filterMarketplace',
+        data: { itemName: order.itemName, itemId: order.itemId || null, quantity: qty },
+      }, '*');
+      _showTaskboardHint('Looking for ' + label + ' on the Marketplace…');
+    }
+
+    function onMarketFilterResult(result) {
+      if (!result) return;
+      if (result.reason === 'marketplace-closed') {
+        _showTaskboardHint('Open the Marketplace, then click the item again. Name and quantity are copied.');
+        return;
+      }
+      if (result.filledSearch && result.filledQuantity) {
+        _showTaskboardHint('Marketplace filtered and buy quantity filled.');
+        return;
+      }
+      if (result.filledSearch) {
+        _showTaskboardHint('Marketplace filtered. Open the listing to use the filled quantity if it appears.');
+        return;
+      }
+      _showTaskboardHint('Could not find the Marketplace search box. Name and quantity are copied.');
+    }
+
+    let _storageLookupItemId = null;
+
+    function _storageApi() {
+      return window.PxCompanionStorage || null;
+    }
+
+    function updateStorageDock() {
+      const box = document.getElementById('px-storage-modal-box');
+      if (!box) return;
+      const api = _storageApi();
+      const panel = document.getElementById('px-companion-panel');
+      const panelVisible = panel && panel.classList.contains('px-visible');
+      const rect = panelVisible ? panel.getBoundingClientRect() : null;
+      const dock = api
+        ? api.dockStorageRect(
+            rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+            { width: window.innerWidth, height: window.innerHeight },
+            { hudTopSafe: 72 }
+          )
+        : { left: Math.max(8, window.innerWidth - 360), top: 80, width: 340, height: 360, mode: 'overlay' };
+      box.style.left = Math.round(dock.left) + 'px';
+      box.style.top = Math.round(dock.top) + 'px';
+      box.style.width = Math.round(dock.width) + 'px';
+      box.style.height = Math.round(dock.height) + 'px';
+      box.style.maxHeight = Math.round(dock.height) + 'px';
+      box.dataset.dockMode = dock.mode;
+    }
+
+    function toggleStorageItemLookup(itemId) {
+      _storageLookupItemId = (_storageLookupItemId && String(_storageLookupItemId) === String(itemId))
+        ? null
+        : itemId;
+      if (!_storageLookupItemId) clearChestHighlights();
+      _renderStorage();
+    }
+
+    function clearChestHighlights() {
+      const layer = document.getElementById('px-chest-highlight-layer');
+      if (layer) layer.innerHTML = '';
+    }
+
+    function _currentMapId() {
+      return latestPlayerContext?.mapId ?? null;
+    }
+
+    function updateChestHighlights() {
+      const layer = document.getElementById('px-chest-highlight-layer');
+      if (!layer) return;
+      const api = _storageApi();
+      const ctx = latestPlayerContext ?? {};
+      if (!_storageLookupItemId || !api) {
+        layer.innerHTML = '';
+        return;
+      }
+      const matches = api.findChestsWithItem(ctx.storageChests ?? {}, _storageLookupItemId, _currentMapId());
+      const cam = latestCameraFrame;
+      const canvas = document.querySelector('canvas');
+      const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
+      layer.innerHTML = '';
+      matches.forEach((hit) => {
+        if (!hit.onCurrentMap) return;
+        const raw = (typeof hit.x === 'number' && typeof hit.y === 'number') ? { x: hit.x, y: hit.y } : null;
+        const pos = api.normalizeWorldPos(raw, cam);
+        if (!pos || !cam || !canvasRect) return;
+        const screen = api.worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
+        if (!screen || !screen.onScreen) return;
+        const marker = document.createElement('div');
+        marker.className = 'px-chest-marker';
+        marker.style.left = Math.round(screen.x) + 'px';
+        marker.style.top = Math.round(screen.y) + 'px';
+        marker.title = hit.name;
+        layer.appendChild(marker);
+      });
+    }
+
+    let _chestPointer = null;
+    let _chestPointerDown = false;
+    let _chestHoverTarget = null;
+
+    function hideChestTooltip() {
+      const tip = document.getElementById('px-chest-tooltip');
+      if (!tip) return;
+      tip.classList.remove('px-chest-tooltip-visible');
+      tip.innerHTML = '';
+    }
+
+    function pointerOverCompanionUi(target) {
+      if (!target || typeof target.closest !== 'function') return false;
+      return !!target.closest('#px-companion-panel, #px-storage-modal-box, #px-notebook-modal, #px-premium-modal, #px-companion-toggle, #px-float-sprite, #px-taskboard-drawer');
+    }
+
+    function updateChestHoverTooltip() {
+      const api = _storageApi();
+      const tip = document.getElementById('px-chest-tooltip');
+      if (!api || !tip || !_chestPointer || _chestPointerDown || pointerOverCompanionUi(_chestHoverTarget)) {
+        hideChestTooltip();
+        return;
+      }
+      if (document.getElementById('px-notebook-modal')?.classList.contains('px-modal-visible')
+        || document.getElementById('px-premium-modal')?.classList.contains('px-modal-visible')) {
+        hideChestTooltip();
+        return;
+      }
+      const cam = latestCameraFrame;
+      const canvas = document.querySelector('canvas');
+      const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
+      const ctx = latestPlayerContext ?? {};
+      const hit = api.chestUnderPointer(
+        ctx.storageChests ?? {},
+        _currentMapId(),
+        _chestPointer,
+        cam,
+        canvasRect
+      );
+      if (!hit) {
+        hideChestTooltip();
+        return;
+      }
+      if (!_storageMeta) _loadStorageMeta();
+      const preview = api.formatChestPreview(hit.chest, {
+        mid: hit.mid,
+        nameOf: (id) => {
+          const named = _storageMeta && _storageMeta[id] && _storageMeta[id].name;
+          if (named) return named;
+          return String(id || '').replace(/^itm_/, '').replace(/_/g, ' ');
+        },
+      });
+      const lines = preview.lines.map((line) => '<div class="px-chest-tip-line">' + _stEsc(line) + '</div>').join('');
+      const more = preview.more > 0 ? '<div class="px-chest-tip-more">+' + preview.more + ' more</div>' : '';
+      const hint = preview.hint ? '<div class="px-chest-tip-hint">' + _stEsc(preview.hint) + '</div>' : '';
+      tip.innerHTML = '<div class="px-chest-tip-title">' + _stEsc(preview.title) + '</div>' + lines + more + hint;
+      tip.classList.add('px-chest-tooltip-visible');
+      const rect = tip.getBoundingClientRect();
+      const box = api.chestTooltipRect(hit.screen, { width: rect.width || 160, height: rect.height || 72 }, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      tip.style.left = Math.round(box.left) + 'px';
+      tip.style.top = Math.round(box.top) + 'px';
+    }
+
+    function wireChestHoverPreview() {
+      if (window.__pxChestHoverWired) return;
+      window.__pxChestHoverWired = true;
+      window.addEventListener('mousemove', (e) => {
+        _chestPointer = { x: e.clientX, y: e.clientY };
+        _chestHoverTarget = e.target;
+        updateChestHoverTooltip();
+      }, { passive: true });
+      window.addEventListener('mousedown', () => {
+        _chestPointerDown = true;
+        hideChestTooltip();
+      }, { passive: true });
+      window.addEventListener('mouseup', () => { _chestPointerDown = false; }, { passive: true });
+      window.addEventListener('mouseleave', () => {
+        _chestPointer = null;
+        hideChestTooltip();
+      });
+    }
+
+    function renderStorageLookup(meta) {
+      const box = document.getElementById('px-storage-lookup');
+      if (!box) return;
+      if (!_storageLookupItemId) {
+        box.classList.remove('px-st-lookup-open');
+        box.innerHTML = '';
+        clearChestHighlights();
+        return;
+      }
+      const api = _storageApi();
+      const ctx = latestPlayerContext ?? {};
+      const matches = api
+        ? api.findChestsWithItem(ctx.storageChests ?? {}, _storageLookupItemId, _currentMapId())
+        : [];
+      const name = _stName(_storageLookupItemId, meta);
+      box.classList.add('px-st-lookup-open');
+      box.innerHTML = '';
+      const title = document.createElement('div');
+      title.className = 'px-st-lookup-title';
+      title.textContent = name + ' — ' + matches.length + ' chest' + (matches.length === 1 ? '' : 's');
+      box.appendChild(title);
+      if (matches.length === 0) {
+        const none = document.createElement('div');
+        none.className = 'px-st-lookup-row';
+        none.textContent = (ctx.inventory?.[_storageLookupItemId] > 0)
+          ? 'Only in your backpack — no chest has this item.'
+          : 'No cached chest currently holds this item.';
+        box.appendChild(none);
+      } else {
+        matches.forEach((hit) => {
+          const row = document.createElement('div');
+          row.className = 'px-st-lookup-row';
+          const land = hit.landId ? _stParseMapLabel(hit.landId).label : 'unknown land';
+          row.textContent = hit.name + ' · ' + land + ' · ×' + hit.qty
+            + (hit.onCurrentMap ? ' · on this land' : ' · other land');
+          box.appendChild(row);
+        });
+      }
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'px-st-lookup-clear';
+      clear.textContent = 'Clear highlight';
+      clear.addEventListener('click', () => toggleStorageItemLookup(_storageLookupItemId));
+      box.appendChild(clear);
+    }
+
     function openStorageModal() {
       storageOpen = true;
+      if (!isOpen) openPanel();
       document.getElementById('px-storage-modal').classList.add('px-modal-visible');
+      updateStorageDock();
       _renderStorage();
     }
 
     function closeStorageModal() {
       storageOpen = false;
+      _storageLookupItemId = null;
+      clearChestHighlights();
       document.getElementById('px-storage-modal').classList.remove('px-modal-visible');
+      const lookup = document.getElementById('px-storage-lookup');
+      if (lookup) {
+        lookup.classList.remove('px-st-lookup-open');
+        lookup.innerHTML = '';
+      }
     }
 
     async function _renderStorage() {
@@ -2978,6 +3687,8 @@
       } else {
         _renderStorageBrowse(content, chests, inv, meta, search);
       }
+      renderStorageLookup(meta);
+      updateChestHighlights();
     }
 
     function _renderStorageBrowse(content, chests, inv, meta, search) {
@@ -3092,16 +3803,24 @@
         return;
       }
 
-      content.innerHTML = entries.map(([id, { qty, sources }]) => {
+      content.innerHTML = '';
+      entries.forEach(([id, { qty, sources }]) => {
         const name = _stName(id, meta);
         const uniqSrc = [...new Set(sources)].join(', ');
-        return `<div class="px-st-totals-row">
-          ${_stIcon(id, meta, 'px-st-totals-icon')}
+        const row = document.createElement('div');
+        row.className = 'px-st-totals-row';
+        row.style.cursor = 'pointer';
+        if (_storageLookupItemId && String(_storageLookupItemId) === String(id)) {
+          row.style.background = '#efe6ff';
+          row.style.outline = '2px solid #622aff';
+        }
+        row.innerHTML = `${_stIcon(id, meta, 'px-st-totals-icon')}
           <span class="px-st-totals-name" title="${_stEsc(name)}">${_stEsc(name)}</span>
           <span class="px-st-totals-qty">\xd7${qty}</span>
-          <span class="px-st-totals-detail" title="${_stEsc(uniqSrc)}">${_stEsc(uniqSrc)}</span>
-        </div>`;
-      }).join('');
+          <span class="px-st-totals-detail" title="${_stEsc(uniqSrc)}">${_stEsc(uniqSrc)}</span>`;
+        row.addEventListener('click', () => toggleStorageItemLookup(id));
+        content.appendChild(row);
+      });
     }
 
     // ---- Notebook / Diary modal -----------------------------------------------
@@ -3829,6 +4548,10 @@
       // Live-refresh storage modal if open
       if (storageOpen) {
         _renderStorage();
+        updateStorageDock();
+      }
+      if (taskboardDrawerOpen) {
+        renderTaskboardDrawer();
       }
       // Load profile once per player session
       if (!profileLoaded && data?.playerId) {
@@ -4012,6 +4735,7 @@
       onGameEvent,
       onCameraFrame,
       onPlayerContext,
+      onMarketFilterResult,
     };
   })();
 

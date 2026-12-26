@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+/**
+ * Storage docking + chest lookup / highlight helpers.
+ *
+ * Run: node tests/storage-lookup.test.js
+ */
+'use strict';
+
+const assert = require('assert');
+const path = require('path');
+const storage = require(path.join(__dirname, '..', 'extension', 'storage-lookup.js'));
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log('✓', name);
+    passed++;
+  } catch (err) {
+    console.error('✗', name);
+    console.error(' ', err && err.stack ? err.stack : err);
+    failed++;
+  }
+}
+
+test('laptop viewports overlay storage on the chat panel footprint', () => {
+  const panel = { left: 1062, top: 220, width: 296, height: 280 };
+  const dock = storage.dockStorageRect(panel, { width: 1366, height: 768 }, { hudTopSafe: 72 });
+  assert.strictEqual(dock.mode, 'overlay');
+  assert.strictEqual(dock.left, panel.left);
+  assert.strictEqual(dock.width, panel.width);
+  assert.ok(dock.top >= 72, 'storage should stay below the HUD safe area');
+  assert.ok(dock.left > 1366 * 0.5, 'storage should stay on the chat side, not the center avatar');
+});
+
+test('wide desktops overlay storage on the slim side panel when it is already at the edge', () => {
+  const panel = { left: 1616, top: 240, width: 296, height: 280 };
+  const dock = storage.dockStorageRect(panel, { width: 1920, height: 1080 }, { hudTopSafe: 72 });
+  assert.strictEqual(dock.mode, 'overlay');
+  assert.strictEqual(dock.left, panel.left);
+  assert.ok(dock.left > 1920 * 0.7, 'storage should stay tucked to the side edge');
+});
+
+test('overlays the chat panel when a wide right dock would leave the viewport', () => {
+  const dock = storage.dockStorageRect(
+    { left: 1296, top: 180, width: 296, height: 280 },
+    { width: 1600, height: 900 },
+    { hudTopSafe: 72 }
+  );
+  assert.strictEqual(dock.mode, 'overlay');
+  assert.ok(dock.left >= 8);
+  assert.ok(dock.top >= 72);
+});
+
+test('findChestsWithItem lists every chest, land, and quantity', () => {
+  const chests = {
+    a1: { storageName: 'Seed chest', landId: 'shareRent', items: [{ itemId: 'itm_popberry', qty: 7 }] },
+    b2: { storageName: 'Barn', landId: 'pixelsNFTFarm-12', items: [{ itemId: 'itm_popberry', qty: 3 }, { itemId: 'itm_wood', qty: 9 }] },
+    c3: { storageName: 'Empty', landId: 'shareRent', items: [{ itemId: 'itm_wood', qty: 1 }] },
+  };
+  const hits = storage.findChestsWithItem(chests, 'itm_popberry', 'shareRent');
+  assert.strictEqual(hits.length, 2);
+  assert.strictEqual(hits[0].name, 'Seed chest');
+  assert.strictEqual(hits[0].qty, 7);
+  assert.strictEqual(hits[0].onCurrentMap, true);
+  assert.strictEqual(hits[1].landId, 'pixelsNFTFarm-12');
+  assert.strictEqual(hits[1].onCurrentMap, false);
+});
+
+test('worldToScreenPoint maps chest world coords through cameraFrame', () => {
+  const screen = storage.worldToScreenPoint(
+    160, 96,
+    { scrollX: 100, scrollY: 50, worldWidth: 200, worldHeight: 100 },
+    { left: 10, top: 20, width: 400, height: 200 }
+  );
+  assert.strictEqual(screen.x, 10 + ((160 - 100) / 200) * 400);
+  assert.strictEqual(screen.y, 20 + ((96 - 50) / 100) * 200);
+  assert.strictEqual(screen.onScreen, true);
+});
+
+test('normalizeWorldPos converts tile coords when the camera is in pixels', () => {
+  const pos = storage.normalizeWorldPos({ x: 10, y: 4 }, { worldWidth: 1920, worldHeight: 1080 });
+  assert.deepStrictEqual(pos, { x: 320, y: 128 });
+});
+
+test('readWorldPos accepts Phaser x/y and Colyseus position objects', () => {
+  assert.deepStrictEqual(storage.readWorldPos({ x: 12, y: 34 }), { x: 12, y: 34 });
+  assert.deepStrictEqual(storage.readWorldPos({ position: { x: 5, y: 6 } }), { x: 5, y: 6 });
+  assert.strictEqual(storage.readWorldPos({}), null);
+});
+
+test('hover preview hits the current-map chest and formats item quantities', () => {
+  const chests = {
+    here: {
+      storageName: 'Seed chest',
+      landId: 'shareRent',
+      x: 160,
+      y: 96,
+      capturedAt: 1,
+      source: 'selfPlayer',
+      items: [{ itemId: 'itm_popberry', qty: 7 }, { itemId: 'itm_wood', qty: 2 }],
+    },
+    away: {
+      storageName: 'Other land chest',
+      landId: 'pixelsNFTFarm-12',
+      x: 160,
+      y: 96,
+      capturedAt: 1,
+      items: [{ itemId: 'itm_popberry', qty: 99 }],
+    },
+  };
+  const cam = { scrollX: 100, scrollY: 50, worldWidth: 200, worldHeight: 100 };
+  const canvas = { left: 0, top: 0, width: 400, height: 200 };
+  const screen = storage.worldToScreenPoint(160, 96, cam, canvas);
+  const hit = storage.chestUnderPointer(chests, 'shareRent', { x: screen.x, y: screen.y }, cam, canvas);
+  assert.ok(hit);
+  assert.strictEqual(hit.mid, 'here');
+  const preview = storage.formatChestPreview(hit.chest, {
+    mid: hit.mid,
+    nameOf: (id) => id === 'itm_popberry' ? 'Popberry' : 'Wood',
+  });
+  assert.strictEqual(preview.title, 'Seed chest');
+  assert.deepStrictEqual(preview.lines, ['Popberry × 7', 'Wood × 2']);
+  assert.strictEqual(preview.more, 0);
+
+  const miss = storage.chestUnderPointer(chests, 'shareRent', { x: screen.x + 80, y: screen.y + 80 }, cam, canvas);
+  assert.strictEqual(miss, null);
+  const otherMap = storage.chestUnderPointer(chests, 'pixelsNFTFarm-99', { x: screen.x, y: screen.y }, cam, canvas);
+  assert.strictEqual(otherMap, null);
+});
+
+test('unscanned chest preview stays a quiet hint', () => {
+  const preview = storage.formatChestPreview({ storageName: 'Locked chest' }, { mid: 'z9' });
+  assert.strictEqual(preview.hint, 'Open chest to preview');
+  assert.strictEqual(preview.lines.length, 0);
+});
+
+test('chest tooltip clamps inside the viewport above the chest', () => {
+  const box = storage.chestTooltipRect({ x: 20, y: 30 }, { width: 160, height: 72 }, { width: 1366, height: 768 });
+  assert.ok(box.left >= 8);
+  assert.ok(box.top >= 8);
+  assert.ok(box.left + box.width <= 1366 - 8);
+});
+
+console.log('\n' + (passed + failed) + ' tests: ' + passed + ' passed, ' + failed + ' failed.');
+if (failed > 0) process.exit(1);
