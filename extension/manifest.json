@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Pixels Dojo Companion",
   "short_name": "Pixels Dojo",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Your AI companion for Pixels Online: instant answers, strategy tips and reminders from Pixin, Royagi or Nyanko, right in the game.",
   "author": "Pixels Dojo",
   "icons": {
@@ -22,6 +22,8 @@
     {
       "resources": [
         "injected.js",
+        "coexist-hooks.js",
+        "market-filter.js",
         "assets/pixin-idle.png",
         "assets/nyanko-idle.png",
         "assets/royagi-idle.png",

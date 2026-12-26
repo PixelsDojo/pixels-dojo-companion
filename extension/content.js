@@ -46,16 +46,27 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Inject injected.js into the page's own JS context.
+  // Inject page scripts into the PAGE's own JS context, in order:
+  //   coexist-hooks.js → market-filter.js → injected.js
   // ---------------------------------------------------------------------------
-  const script = document.createElement('script');
-  script.src = chrome.runtime.getURL('injected.js');
-  // Remove the tag from the DOM once the script has loaded — it has already
-  // executed by then and leaving it in serves no purpose.
-  script.onload = () => script.remove();
-  // document.head may not exist yet at document_start; fall back to
-  // document.documentElement (the <html> tag), which always exists.
-  (document.head || document.documentElement).appendChild(script);
+  function injectPageScript(file, onload) {
+    const script = document.createElement('script');
+    script.src = chrome.runtime.getURL(file);
+    script.onload = () => {
+      script.remove();
+      if (typeof onload === 'function') onload();
+    };
+    script.onerror = () => {
+      console.error(TAG, 'failed to inject', file);
+      if (typeof onload === 'function') onload();
+    };
+    (document.head || document.documentElement).appendChild(script);
+  }
+  injectPageScript('coexist-hooks.js', () => {
+    injectPageScript('market-filter.js', () => {
+      injectPageScript('injected.js');
+    });
+  });
 
   // ---------------------------------------------------------------------------
   // Storage helpers — thin promise wrappers around chrome.storage.local,
@@ -423,6 +434,10 @@
     // Reject messages that didn't originate in this tab's top-level window.
     if (event.source !== window) return;
     // Reject anything that isn't tagged as ours.
+    if (event.data && event.data.source === 'pixels-companion-market') {
+      companion.onMarketFilterResult(event.data.data);
+      return;
+    }
     if (!event.data || event.data.source !== 'pixels-companion') return;
 
     const { category, data } = event.data;
@@ -691,7 +706,7 @@
         /* ── Panel — transparent container, positioned above sprite by JS ── */
         #px-companion-panel {
           position: fixed;
-          width: min(448px, 92vw);
+          width: min(312px, 86vw);
           z-index: 99998;
           display: none;
           flex-direction: column;
@@ -700,7 +715,7 @@
           bottom: 200px;
           left: 50%;
           transform: translateX(-50%);
-          max-height: calc(100vh - 220px); /* fallback; JS overrides per-frame */
+          max-height: min(280px, calc(100vh - 168px)); /* fallback; JS overrides per-frame */
           overflow: hidden; /* enforce max-height so #px-messages can scroll */
         }
         #px-companion-panel.px-visible { display: flex; }
@@ -710,8 +725,8 @@
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 4px;
-          margin-bottom: 5px;
+          gap: 3px;
+          margin-bottom: 3px;
         }
 
         /* ── Persona text tabs ──────────────────────────────────────────── */
@@ -726,11 +741,11 @@
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 7px;
+          font-size: 6px;
           cursor: pointer;
-          padding: 3px 5px;
+          padding: 2px 4px;
           white-space: nowrap;
-          box-shadow: 2px 2px 0 #222;
+          box-shadow: 1px 1px 0 #222;
           transition: background 0.12s;
           line-height: 1;
         }
@@ -755,11 +770,11 @@
           border-radius: 6px;
           color: #222;
           font-family: inherit;
-          font-size: 7px;
+          font-size: 6px;
           cursor: pointer;
-          padding: 3px 5px;
+          padding: 2px 4px;
           white-space: nowrap;
-          box-shadow: 2px 2px 0 #222;
+          box-shadow: 1px 1px 0 #222;
           transition: background 0.12s;
           line-height: 1;
         }
@@ -768,7 +783,7 @@
           display: flex;
           align-items: center;
           gap: 3px;
-          margin: 0 0 5px;
+          margin: 0 0 3px;
         }
         .px-verb-label {
           color: #fffaf2;
@@ -872,11 +887,12 @@
         #px-messages {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: 4px;
           flex: 1 1 auto;
           min-height: 0;
+          max-height: 156px;
           overflow-y: scroll !important;
-          padding: 2px 8px 8px 2px;
+          padding: 2px 6px 6px 2px;
         }
         #px-messages::-webkit-scrollbar {
           display: block !important;
@@ -905,13 +921,13 @@
           color: rgba(0,0,0,0.4);
           border: 2px solid #ccc;
           border-radius: 10px;
-          padding: 8px 10px;
-          font-size: 10px;
+          padding: 6px 8px;
+          font-size: 9px;
           text-align: center;
           font-style: italic;
-          line-height: 1.6;
+          line-height: 1.45;
           align-self: flex-start;
-          max-width: min(436px, calc(92vw - 12px));
+          max-width: min(300px, calc(86vw - 12px));
         }
 
         /* ── Speech bubble ──────────────────────────────────────────────── */
@@ -920,12 +936,12 @@
           color: #111;
           border: 2px solid #222;
           border-radius: 10px;
-          padding: 8px 10px;
-          max-width: min(436px, calc(92vw - 12px));
+          padding: 6px 8px;
+          max-width: min(300px, calc(86vw - 12px));
           word-wrap: break-word;
           white-space: pre-line;
-          font-size: 10px;
-          line-height: 1.6;
+          font-size: 9px;
+          line-height: 1.45;
           font-weight: 400;
           position: relative;
           box-shadow: 3px 3px 0 #222;
@@ -976,7 +992,7 @@
           display: flex;
           align-items: center;
           gap: 5px;
-          margin-top: 6px;
+          margin-top: 4px;
         }
         #px-input {
           flex: 1;
@@ -985,8 +1001,8 @@
           border-radius: 8px;
           color: #222;
           font-family: inherit;
-          font-size: 10px;
-          padding: 5px 8px;
+          font-size: 9px;
+          padding: 4px 6px;
           outline: none;
           box-sizing: border-box;
           box-shadow: 2px 2px 0 #222;
@@ -998,8 +1014,8 @@
         #px-input:disabled { opacity: 0.5; }
         #px-input::placeholder { color: rgba(0,0,0,0.3); }
         #px-send {
-          width: 30px;
-          height: 30px;
+          width: 26px;
+          height: 26px;
           flex-shrink: 0;
           background: #fffaf2;
           border: 2px solid #222;
@@ -1020,13 +1036,56 @@
         }
         #px-send:disabled { opacity: 0.25; cursor: default; }
         #px-pin-btn {
-          width: 30px; height: 30px; flex-shrink: 0;
+          width: 26px; height: 26px; flex-shrink: 0;
           background: #fffaf2; border: 2px solid #222; border-radius: 8px;
           color: #222; font-size: 14px; cursor: pointer;
           display: flex; align-items: center; justify-content: center;
           padding: 0; box-shadow: 2px 2px 0 #222; transition: background 0.12s;
         }
         #px-pin-btn:hover { background: rgba(98,42,255,0.12); border-color: rgba(98,42,255,0.8); }
+        #px-taskboard-drawer {
+          display: none;
+          flex-direction: column;
+          gap: 3px;
+          margin: 0 0 4px;
+          max-height: 118px;
+          overflow-y: auto;
+          background: #fffaf2;
+          border: 2px solid #222;
+          border-radius: 8px;
+          padding: 4px 5px;
+          box-shadow: 2px 2px 0 #222;
+        }
+        #px-taskboard-drawer.px-tb-open { display: flex; }
+        #px-taskboard-drawer .px-tb-title {
+          font-size: 7px;
+          color: #222;
+          margin: 0 0 2px;
+        }
+        #px-taskboard-drawer .px-tb-empty,
+        #px-taskboard-drawer .px-tb-hint {
+          font-size: 7px;
+          color: #555;
+          line-height: 1.4;
+        }
+        .px-tb-item {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 4px;
+          width: 100%;
+          background: #fff;
+          border: 1.5px solid #222;
+          border-radius: 6px;
+          color: #222;
+          font-family: inherit;
+          font-size: 7px;
+          cursor: pointer;
+          padding: 3px 5px;
+          text-align: left;
+        }
+        .px-tb-item:hover { background: #f0e6d4; }
+        .px-tb-item .px-tb-need { white-space: nowrap; color: #622aff; }
         /* ── Choice buttons (profile setup, morning brief, etc.) ─────────── */
         .px-msg-choices {
           display: flex; flex-wrap: wrap; gap: 4px;
@@ -1518,7 +1577,8 @@
             <button class="px-hdr-btn" id="px-premium-btn" title="Premium companions">★</button>
           </div>
           <div id="px-header-right">
-            <button class="px-hdr-btn" id="px-storage-btn">📦 Storage</button>
+            <button class="px-hdr-btn" id="px-taskboard-btn" title="Taskboard orders">Tasks</button>
+            <button class="px-hdr-btn" id="px-storage-btn" title="Storage">📦</button>
             <button class="px-hdr-btn" id="px-diary-btn">Diary</button>
             <button class="px-hdr-btn" id="px-close-btn" title="Close panel">×</button>
             <button class="px-hdr-btn" id="px-dismiss-all-btn">Dismiss</button>
@@ -1529,6 +1589,10 @@
           <button class="px-verb-tab${currentVerbosity === 'quiet' ? ' px-verb-tab-active' : ''}" data-verbosity="quiet">Quiet</button>
           <button class="px-verb-tab${currentVerbosity === 'normal' ? ' px-verb-tab-active' : ''}" data-verbosity="normal">Normal</button>
           <button class="px-verb-tab${currentVerbosity === 'chatty' ? ' px-verb-tab-active' : ''}" data-verbosity="chatty">Chatty</button>
+        </div>
+        <div id="px-taskboard-drawer" aria-label="Taskboard orders">
+          <div class="px-tb-title">Taskboard</div>
+          <div class="px-tb-empty">Open your Taskboard once and I will copy the orders here.</div>
         </div>
         <div id="px-messages">
           <div class="px-empty">Ask me anything about Pixels!</div>
@@ -1709,6 +1773,7 @@
       panel.querySelector('#px-dismiss-all-btn').addEventListener('click', fullDismiss);
       panel.querySelector('#px-close-btn').addEventListener('click', closePanel);
       panel.querySelector('#px-storage-btn').addEventListener('click', openStorageModal);
+      panel.querySelector('#px-taskboard-btn').addEventListener('click', toggleTaskboardDrawer);
       panel.querySelector('#px-diary-btn').addEventListener('click', openNotebook);
       panel.querySelector('#px-premium-btn').addEventListener('click', togglePremiumModal);
       panel.querySelector('#px-send').onclick = () => isBusy ? _stopMessage(_pendingQuestion) : sendMessage();
@@ -2056,16 +2121,18 @@
       // Panel starts 100 px left of Pixin's centre.
       const centreX = spriteCentreX != null ? spriteCentreX : screen.x + 480;
       const panelLeft = centreX - 100;
-      const clampedLeft = Math.max(8, Math.min(window.innerWidth - 456, panelLeft));
+      const panelWidth = Math.min(312, Math.round(window.innerWidth * 0.86));
+      const clampedLeft = Math.max(8, Math.min(window.innerWidth - panelWidth - 8, panelLeft));
       const clampedBottom = Math.round(Math.max(10, panelBottom));
 
       panel.style.transform = 'none'; // override CSS translateX(-50%) default
       panel.style.left   = Math.round(clampedLeft) + 'px';
       panel.style.bottom = clampedBottom + 'px';
 
-      // Prevent panel from extending above the viewport — let #px-messages scroll.
-      const availableHeight = window.innerHeight - clampedBottom - 10;
-      panel.style.maxHeight = Math.round(Math.max(150, availableHeight)) + 'px';
+      // Keep the compact panel below the game HUD (~72 px) and let #px-messages scroll.
+      const HUD_TOP_SAFE = 72;
+      const availableHeight = window.innerHeight - clampedBottom - HUD_TOP_SAFE;
+      panel.style.maxHeight = Math.round(Math.max(140, Math.min(280, availableHeight))) + 'px';
     }
 
     // rAF loop — runs continuously every frame.
@@ -2946,6 +3013,111 @@
 
     function _stName(itemId, meta) {
       return meta?.[itemId]?.name ?? itemId;
+    }
+
+    let taskboardDrawerOpen = false;
+    let _marketFilterHintTimer = null;
+
+    function _taskboardBuyNeed(order, ctx) {
+      const need = Number(order && (order.quantityNeeded ?? order.quantity)) || 0;
+      let have = 0;
+      const itemId = order && order.itemId;
+      const inv = (ctx && ctx.inventory) || {};
+      if (itemId && inv[itemId] != null) have += Number(inv[itemId]) || 0;
+      const chests = (ctx && ctx.storageChests) || {};
+      Object.keys(chests).forEach((mid) => {
+        const items = (chests[mid] && chests[mid].items) || [];
+        items.forEach((it) => {
+          const id = it && (it.itemId || it.id);
+          if (itemId && id && String(id) === String(itemId)) have += Number(it.qty ?? it.quantity) || 0;
+        });
+      });
+      return { need, have, buy: Math.max(0, need - have) };
+    }
+
+    function renderTaskboardDrawer() {
+      const drawer = document.getElementById('px-taskboard-drawer');
+      if (!drawer) return;
+      drawer.classList.toggle('px-tb-open', taskboardDrawerOpen);
+      if (!taskboardDrawerOpen) return;
+      const ctx = latestPlayerContext ?? {};
+      const orders = Array.isArray(ctx.taskboard) ? ctx.taskboard.filter(o => o && o.itemName) : [];
+      drawer.innerHTML = '<div class="px-tb-title">Taskboard — click an item to filter the Marketplace</div>';
+      if (orders.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'px-tb-empty';
+        empty.textContent = 'Open your Taskboard once and I will copy the orders here.';
+        drawer.appendChild(empty);
+        return;
+      }
+      orders.forEach((order) => {
+        const info = _taskboardBuyNeed(order, ctx);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'px-tb-item';
+        btn.dataset.itemName = order.itemName;
+        btn.dataset.itemId = order.itemId || '';
+        btn.dataset.buy = String(info.buy || info.need || 0);
+        const left = document.createElement('span');
+        left.textContent = order.itemName;
+        const right = document.createElement('span');
+        right.className = 'px-tb-need';
+        right.textContent = info.have > 0
+          ? ('need ' + info.need + ' · buy ' + info.buy)
+          : ('×' + info.need);
+        btn.appendChild(left);
+        btn.appendChild(right);
+        btn.addEventListener('click', () => onTaskboardItemClick(order, info));
+        drawer.appendChild(btn);
+      });
+    }
+
+    function toggleTaskboardDrawer() {
+      taskboardDrawerOpen = !taskboardDrawerOpen;
+      renderTaskboardDrawer();
+    }
+
+    function _showTaskboardHint(text) {
+      const drawer = document.getElementById('px-taskboard-drawer');
+      if (!drawer) return;
+      let hint = drawer.querySelector('.px-tb-hint');
+      if (!hint) {
+        hint = document.createElement('div');
+        hint.className = 'px-tb-hint';
+        drawer.appendChild(hint);
+      }
+      hint.textContent = text;
+      clearTimeout(_marketFilterHintTimer);
+      _marketFilterHintTimer = setTimeout(() => { hint.remove(); }, 5000);
+    }
+
+    function onTaskboardItemClick(order, info) {
+      const qty = (info && (info.buy || info.need)) || order.quantityNeeded || 0;
+      const label = (order.itemName || 'item') + (qty ? (' ×' + qty) : '');
+      try { navigator.clipboard?.writeText(label); } catch (_) {}
+      window.postMessage({
+        source: 'pixels-companion-ui',
+        category: 'filterMarketplace',
+        data: { itemName: order.itemName, itemId: order.itemId || null, quantity: qty },
+      }, '*');
+      _showTaskboardHint('Looking for ' + label + ' on the Marketplace…');
+    }
+
+    function onMarketFilterResult(result) {
+      if (!result) return;
+      if (result.reason === 'marketplace-closed') {
+        _showTaskboardHint('Open the Marketplace, then click the item again. Name and quantity are copied.');
+        return;
+      }
+      if (result.filledSearch && result.filledQuantity) {
+        _showTaskboardHint('Marketplace filtered and buy quantity filled.');
+        return;
+      }
+      if (result.filledSearch) {
+        _showTaskboardHint('Marketplace filtered. Open the listing to use the filled quantity if it appears.');
+        return;
+      }
+      _showTaskboardHint('Could not find the Marketplace search box. Name and quantity are copied.');
     }
 
     function openStorageModal() {
@@ -3830,6 +4002,9 @@
       if (storageOpen) {
         _renderStorage();
       }
+      if (taskboardDrawerOpen) {
+        renderTaskboardDrawer();
+      }
       // Load profile once per player session
       if (!profileLoaded && data?.playerId) {
         profileLoaded = true;
@@ -4012,6 +4187,7 @@
       onGameEvent,
       onCameraFrame,
       onPlayerContext,
+      onMarketFilterResult,
     };
   })();
 

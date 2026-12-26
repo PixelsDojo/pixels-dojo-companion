@@ -129,6 +129,49 @@ test('companion requests include verbosity and stay backward compatible', () => 
   assert.ok(contentJs.includes("const BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion'"));
 });
 
+test('extension version is 0.3.5 in manifest and injected.js', () => {
+  assert.strictEqual(manifest.version, '0.3.5');
+  assert.ok(injectedJs.includes("const _EXT_VERSION = '0.3.5'"));
+});
+
+test('coexist and marketplace helper scripts are packaged', () => {
+  assert.ok(existsExt('coexist-hooks.js'));
+  assert.ok(existsExt('market-filter.js'));
+  const wars = (manifest.web_accessible_resources || []).flatMap(g => g.resources || []);
+  assert.ok(wars.includes('coexist-hooks.js'));
+  assert.ok(wars.includes('market-filter.js'));
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'coexist-hooks.js')], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', path.join(EXT, 'market-filter.js')], { stdio: 'pipe' });
+});
+
+test('network hooks chain and re-wrap instead of capturing fetch once', () => {
+  assert.ok(injectedJs.includes('PxCompanionCoexist'), 'injected.js should use coexistence helpers');
+  assert.ok(injectedJs.includes('installNetworkHooks'), 'injected.js should install chaining hooks');
+  assert.ok(injectedJs.includes('findGameplayScene'), 'injected.js should find the gameplay scene robustly');
+  assert.ok(!injectedJs.includes('const _origFetch = window.fetch;'),
+    'fetch should no longer be captured once without re-chaining');
+});
+
+test('companion chat panel default size is compact', () => {
+  assert.ok(contentJs.includes('width: min(312px, 86vw)'), 'panel width should be compact');
+  assert.ok(contentJs.includes('max-height: 156px'), 'messages area should be compact');
+  assert.ok(contentJs.includes('HUD_TOP_SAFE'), 'panel positioning should leave room for the game HUD');
+  assert.ok(contentJs.includes('data-persona="pixin"'));
+  assert.ok(contentJs.includes('data-verbosity="quiet"'));
+  assert.ok(contentJs.includes('id="px-send"'));
+});
+
+test('Taskboard drawer and Marketplace click-to-filter are present', () => {
+  assert.ok(contentJs.includes('id="px-taskboard-btn"'));
+  assert.ok(contentJs.includes('id="px-taskboard-drawer"'));
+  assert.ok(contentJs.includes('filterMarketplace'));
+  assert.ok(contentJs.includes('Open the Marketplace, then click the item again'));
+  const marketJs = read('extension/market-filter.js');
+  assert.ok(marketJs.includes('setReactInputValue'));
+  assert.ok(marketJs.includes("new Ev('input'"));
+  assert.ok(marketJs.includes('taskboardBuyNeed'));
+});
+
 test('root release zip is not required in git', () => {
   const gitignore = read('.gitignore');
   assert.ok(gitignore.includes('release/'), '.gitignore should ignore release/');

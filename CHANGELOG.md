@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3.5 — 26 December 2026
+
+### What's new
+
+**Works alongside PGA, Voxels, and Enomis Money**
+v0.3.4 captured `window.fetch` and XHR methods once at startup. If PGA, Voxels, or the Enomis Money tracker wrapped those APIs afterwards — or wrapped them first and later replaced the chain — the companion could miss game traffic and show level 0 with empty storage. Hooks now chain whatever wrapper is already installed, re-wrap if another extension replaces `fetch` or XHR later, leave `WebSocket` and `MessageEvent.prototype.data` untouched, and find the gameplay scene even when another extension inserts extra Phaser scenes.
+
+**Smaller chat panel**
+The companion chat box is narrower and shorter, with tighter padding, so it stays off the Pixels HUD. Pixin / Royagi / Nyanko, Quiet / Normal / Chatty, and Stop / Send stay on the panel.
+
+**Taskboard copy and Marketplace filter**
+Open the Taskboard once and the companion keeps a compact copy of your orders. In the Marketplace, click an item to filter the buy search and fill the quantity you still need. If the Marketplace is closed, the name and quantity are copied and a short hint asks you to open it.
+
+---
 ## v0.3.4 — 24 December 2026
 
 Prepared for Chrome Web Store upload.
