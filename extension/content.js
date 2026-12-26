@@ -684,6 +684,9 @@
           box-shadow: 0 0 0 3px ${ACCENT_LIME}77, 0 2px 10px rgba(0,0,0,0.45);
           animation: none;
         }
+        #px-companion-toggle.px-chat-open {
+          display: none !important;
+        }
         #px-companion-toggle img {
           width: 36px;
           height: 36px;
@@ -718,11 +721,15 @@
         /* ── Panel — transparent container, positioned above sprite by JS ── */
         #px-companion-panel {
           position: fixed;
-          width: min(296px, 84vw);
+          width: min(296px, calc(100vw - 24px));
+          max-width: min(296px, calc(100vw - 24px));
+          box-sizing: border-box;
+          right: 12px;
           --px-font-meta: 11px;
           --px-font-ui: 12px;
           --px-font-body: 13px;
           --px-font-title: 14px;
+          --px-font-body-family: system-ui, -apple-system, "Segoe UI", sans-serif;
           --px-radius: 8px;
           --px-surface: #fffaf2;
           --px-ink: #222;
@@ -840,8 +847,10 @@
         #px-close-btn:hover { background: #f0e6d4; }
         #px-companion-name {
           display: flex; align-items: center; gap: 6px;
-          color: #fffaf2; font-size: var(--px-font-title);
-          text-shadow: 1px 1px 0 #222;
+          color: #222; font-size: var(--px-font-ui);
+          background: #fffaf2; border: 2px solid #222; border-radius: 6px;
+          padding: 5px 8px; min-height: 28px; box-sizing: border-box;
+          box-shadow: 1px 1px 0 #222;
         }
         .px-name-dot {
           width: 10px; height: 10px; border-radius: 50%;
@@ -985,6 +994,7 @@
           border: 2px solid #ccc;
           border-radius: 10px;
           padding: 8px 10px;
+          font-family: var(--px-font-body-family);
           font-size: var(--px-font-body);
           text-align: center;
           font-style: italic;
@@ -1003,6 +1013,7 @@
           max-width: min(280px, calc(84vw - 12px));
           word-wrap: break-word;
           white-space: pre-line;
+          font-family: var(--px-font-body-family);
           font-size: var(--px-font-body);
           line-height: 1.45;
           font-weight: 400;
@@ -1051,19 +1062,23 @@
         }
 
         /* ── Input row ──────────────────────────────────────────────────── */
+        #px-companion-panel, #px-companion-panel * { box-sizing: border-box; }
         #px-input-row {
           display: flex;
           align-items: center;
           gap: 5px;
           margin-top: 4px;
+          width: 100%;
+          min-width: 0;
         }
         #px-input {
           flex: 1;
+          min-width: 0;
           background: #fffaf2;
           border: 2px solid #222;
           border-radius: 8px;
           color: #222;
-          font-family: inherit;
+          font-family: var(--px-font-body-family);
           font-size: var(--px-font-body);
           padding: 7px 8px;
           min-height: 32px;
@@ -1167,8 +1182,8 @@
         }
         .px-choice-btn {
           background: rgba(98,42,255,0.1); border: 1.5px solid rgba(98,42,255,0.6);
-          border-radius: 6px; color: rgba(98,42,255,0.95); font-family: inherit;
-          font-size: var(--px-font-ui); cursor: pointer; padding: 6px 8px; min-height: 28px; white-space: nowrap;
+          border-radius: 6px; color: rgba(98,42,255,0.95); font-family: var(--px-font-body-family);
+          font-size: var(--px-font-body); cursor: pointer; padding: 6px 8px; min-height: 28px; white-space: nowrap;
           box-shadow: 1px 1px 0 rgba(98,42,255,0.3); transition: background 0.1s;
         }
         .px-choice-btn:hover { background: rgba(98,42,255,0.22); }
@@ -2043,6 +2058,7 @@
       isOpen = true;
       document.getElementById('px-companion-panel')?.classList.add('px-visible');
       document.getElementById('px-companion-toggle')?.classList.add('px-open');
+      document.getElementById('px-companion-toggle')?.classList.add('px-chat-open');
       // Float sprite stays visible beneath the panel — no hide/show here.
       const input = document.getElementById('px-input');
       if (input) input.focus();
@@ -2053,6 +2069,7 @@
       closeCompanionMenu();
       document.getElementById('px-companion-panel')?.classList.remove('px-visible');
       document.getElementById('px-companion-toggle')?.classList.remove('px-open');
+      document.getElementById('px-companion-toggle')?.classList.remove('px-chat-open');
       // Float sprite was already visible and continues to be — no change needed.
     }
 
@@ -2318,13 +2335,18 @@
         ? window.PxCompanionLayout.slimPanelWidth(window.innerWidth)
         : Math.min(296, Math.round(window.innerWidth * 0.84));
       // Tuck the slim panel to the right edge so the game stays open on laptops.
-      const clampedLeft = (window.PxCompanionLayout && window.PxCompanionLayout.tuckPanelToSide)
+      const tuckedLeft = (window.PxCompanionLayout && window.PxCompanionLayout.tuckPanelToSide)
         ? window.PxCompanionLayout.tuckPanelToSide(panelWidth, window.innerWidth)
-        : Math.max(8, window.innerWidth - panelWidth - 8);
+        : Math.max(12, window.innerWidth - panelWidth - 12);
+      const clamped = (window.PxCompanionLayout && window.PxCompanionLayout.clampPanelToViewport)
+        ? window.PxCompanionLayout.clampPanelToViewport(tuckedLeft, panelWidth, window.innerWidth)
+        : { left: tuckedLeft, width: panelWidth };
       const clampedBottom = Math.round(Math.max(10, panelBottom));
 
       panel.style.transform = 'none'; // override CSS translateX(-50%) default
-      panel.style.left   = Math.round(clampedLeft) + 'px';
+      panel.style.left   = Math.round(clamped.left) + 'px';
+      panel.style.width  = Math.round(clamped.width) + 'px';
+      panel.style.right  = 'auto';
       panel.style.bottom = clampedBottom + 'px';
 
       // Keep the compact panel below the game HUD (~72 px) and let #px-messages scroll.

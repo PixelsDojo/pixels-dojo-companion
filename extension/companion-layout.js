@@ -17,6 +17,7 @@
   const SIDE_PIN_Y = 320;
   const PANEL_WIDTH = 296;
   const PANEL_VW = 0.84;
+  const VIEWPORT_INSET = 12;
 
   function cssPerWorldUnit(cam, canvasRect) {
     if (canvasRect && canvasRect.width > 0 && cam && cam.worldWidth > 0) {
@@ -74,13 +75,29 @@
 
   function slimPanelWidth(viewportWidth) {
     const vw = viewportWidth || 1280;
-    return Math.min(PANEL_WIDTH, Math.round(vw * PANEL_VW));
+    return Math.min(PANEL_WIDTH, Math.max(180, vw - VIEWPORT_INSET * 2), Math.round(vw * PANEL_VW));
   }
 
   function tuckPanelToSide(panelWidth, viewportWidth) {
     const vw = viewportWidth || 1280;
     const width = panelWidth || slimPanelWidth(vw);
-    return Math.max(8, vw - width - 8);
+    return Math.max(VIEWPORT_INSET, vw - width - VIEWPORT_INSET);
+  }
+
+  /** Keep the whole panel, including input + Send, inside the viewport. */
+  function clampPanelToViewport(left, width, viewportWidth) {
+    const vw = viewportWidth || 1280;
+    const w = Math.min(width || PANEL_WIDTH, Math.max(180, vw - VIEWPORT_INSET * 2));
+    let x = typeof left === 'number' ? left : tuckPanelToSide(w, vw);
+    if (x + w > vw - VIEWPORT_INSET) x = vw - VIEWPORT_INSET - w;
+    if (x < VIEWPORT_INSET) x = VIEWPORT_INSET;
+    return { left: x, width: w, right: x + w, fits: x >= VIEWPORT_INSET && x + w <= vw - VIEWPORT_INSET };
+  }
+
+  function toriiOverlapsPanel(toggleRect, panelRect) {
+    if (!toggleRect || !panelRect) return false;
+    return !(toggleRect.left >= panelRect.right || toggleRect.right <= panelRect.left
+      || toggleRect.top >= panelRect.bottom || toggleRect.bottom <= panelRect.top);
   }
 
   /**
@@ -121,11 +138,14 @@
     SIDE_PIN_X,
     SIDE_PIN_Y,
     PANEL_WIDTH,
+    VIEWPORT_INSET,
     cssPerWorldUnit,
     companionSpriteMetrics,
     pinCompanionToSide,
     slimPanelWidth,
     tuckPanelToSide,
+    clampPanelToViewport,
+    toriiOverlapsPanel,
     nextMenuState,
     menuPopoutBox,
   };

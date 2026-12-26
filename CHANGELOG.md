@@ -31,6 +31,9 @@ Header tabs, chat, Storage, and Tasks share one type scale: 11 px meta, 12 px bu
 **Menu pop-out while chatting**
 The chat header now shows only the companion name, a Menu button, and close. Hover or click Menu to open persona, talkativeness, Storage, Tasks, Diary, Premium, and Dismiss.
 
+**Laptop chat stays fully on screen**
+The slim panel, input, and Send button stay inside a 12 px right inset. The yellow Torii button hides while chat is open. The Pixin name uses the same pill as Menu and close. Message text uses a compact sans-serif so it fits the 296 px bubble.
+
 ---
 ## v0.3.4 — 24 December 2026
 

@@ -80,8 +80,25 @@ test('companion stays side-pinned away from the center avatar', () => {
 
 test('slim panel tucks to the right edge at 296px', () => {
   assert.strictEqual(layout.slimPanelWidth(1366), 296);
-  assert.strictEqual(layout.tuckPanelToSide(296, 1366), 1366 - 296 - 8);
+  assert.strictEqual(layout.tuckPanelToSide(296, 1366), 1366 - 296 - 12);
   assert.ok(layout.tuckPanelToSide(296, 1366) > 1366 * 0.7);
+});
+
+test('panel and input stay inside the viewport with a 12px inset', () => {
+  const width = layout.slimPanelWidth(1366);
+  const left = layout.tuckPanelToSide(width, 1366);
+  const box = layout.clampPanelToViewport(left, width, 1366);
+  assert.ok(box.fits);
+  assert.ok(box.right <= 1366 - 12);
+  assert.ok(box.left >= 12);
+  const overflow = layout.clampPanelToViewport(1200, 296, 1366);
+  assert.ok(overflow.right <= 1366 - 12);
+});
+
+test('open chat hides the Torii launcher so it cannot cover the input', () => {
+  const panel = { left: 1058, top: 400, right: 1354, bottom: 700 };
+  const torii = { left: 1300, top: 640, right: 1350, bottom: 690 };
+  assert.strictEqual(layout.toriiOverlapsPanel(torii, panel), true);
 });
 
 test('canvas CSS size is part of the world-to-screen ratio', () => {
