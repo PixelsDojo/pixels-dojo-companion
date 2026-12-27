@@ -553,7 +553,7 @@
     let storageOpen       = false;
     let _storageMode      = 'browse'; // 'browse' | 'totals'
     let _storageMeta      = null;     // { itemId: { name, imageUrl } } — lazy loaded
-    let _storageMetaLoading = false;
+    let _storageMetaPromise = null;
 
     const CASUAL_GREETINGS = ["What's up?", "How can I help?", "What do you need?"];
 
@@ -1672,6 +1672,20 @@
           font-size: 13px; margin-bottom: 3px; color: #1a1a1a;
         }
         #px-chest-tooltip .px-chest-tip-line { color: #1a1a1a; }
+        #px-chest-tooltip .px-chest-tip-items {
+          display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center;
+        }
+        #px-chest-tooltip .px-chest-tip-item {
+          display: flex; align-items: center; gap: 2px; min-height: 22px;
+        }
+        #px-chest-tooltip .px-chest-tip-icon {
+          width: 22px; height: 22px; image-rendering: pixelated; display: block;
+        }
+        #px-chest-tooltip .px-chest-tip-qty { font-size: 11px; color: #1a1a1a; }
+        #px-chest-tooltip .px-chest-tip-name {
+          font-size: 11px; color: #1a1a1a; max-width: 88px;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
         #px-chest-tooltip .px-chest-tip-more,
         #px-chest-tooltip .px-chest-tip-hint { color: #444; font-size: 11px; }
         .px-chest-marker {
@@ -1953,6 +1967,13 @@
       chestTip.id = 'px-chest-tooltip';
       chestTip.setAttribute('aria-hidden', 'true');
       document.body.appendChild(chestTip);
+      stModal.addEventListener('mousemove', (e) => {
+        _storagePointer = { x: e.clientX, y: e.clientY };
+      });
+      stModal.addEventListener('mouseleave', () => {
+        _storagePointer = null;
+        clearStorageHoverHighlight();
+      });
       stModal.querySelector('#px-storage-modal-close').addEventListener('click', closeStorageModal);
       stModal.querySelector('#px-storage-back').addEventListener('click', closeStorageModal);
       stModal.querySelector('#px-storage-modal-header').addEventListener('click', e => {
@@ -1961,6 +1982,7 @@
         _storageMode = btn.dataset.mode;
         stModal.querySelectorAll('.px-storage-mode-btn').forEach(b =>
           b.classList.toggle('px-storage-mode-active', b.dataset.mode === _storageMode));
+        clearStorageHoverHighlight();
         _renderStorage();
       });
       const searchEl = stModal.querySelector('#px-storage-search');
@@ -2452,7 +2474,7 @@
         updateFloatSprite();
         if (isOpen) updatePanelPosition();
         if (storageOpen) updateStorageDock();
-        if (_storageLookupItemId) updateChestHighlights();
+        if (_storageHoverItemId || _storageLookupItemId) updateChestHighlights();
         if (_chestPointer) updateChestHoverTooltip();
         requestAnimationFrame(tick);
       }
@@ -3220,14 +3242,16 @@
 
     async function _loadStorageMeta() {
       if (_storageMeta) return _storageMeta;
-      if (_storageMetaLoading) return null;
-      _storageMetaLoading = true;
-      try {
-        const res = await fetch(backendUrl(`/api/items-meta`));
-        if (res.ok) _storageMeta = await res.json();
-      } catch (_) {}
-      _storageMetaLoading = false;
-      return _storageMeta;
+      if (_storageMetaPromise) return _storageMetaPromise;
+      _storageMetaPromise = (async () => {
+        try {
+          const res = await fetch(backendUrl(`/api/items-meta`));
+          if (res.ok) _storageMeta = await res.json();
+        } catch (_) {}
+        if (!_storageMeta) _storageMetaPromise = null;
+        return _storageMeta;
+      })();
+      return _storageMetaPromise;
     }
 
     function _stParseMapLabel(mapId) {
@@ -3289,8 +3313,14 @@
         e.stopPropagation();
         toggleStorageItemLookup(id);
       });
-      tile.addEventListener('mouseenter', () => { tile.style.background = '#e8dfc8'; });
-      tile.addEventListener('mouseleave', () => { tile.style.background = '#f3ead8'; });
+      tile.addEventListener('mouseenter', () => {
+        tile.style.background = '#e8dfc8';
+        setStorageHoverItem(id);
+      });
+      tile.addEventListener('mouseleave', () => {
+        tile.style.background = '#f3ead8';
+        if (String(_storageHoverItemId) === String(id)) setStorageHoverItem(null);
+      });
       const info = meta?.[id];
       if (info?.imageUrl) {
         const img = document.createElement('img');
@@ -3444,6 +3474,35 @@
     }
 
     let _storageLookupItemId = null;
+    let _storageHoverItemId = null;
+    let _storagePointer = null;
+    let _chestTipKey = '';
+
+    function setStorageHoverItem(itemId) {
+      const next = itemId || null;
+      if (String(_storageHoverItemId || '') === String(next || '')) return;
+      _storageHoverItemId = next;
+      if (!_storageHoverItemId && !_storageLookupItemId) clearChestHighlights();
+      else updateChestHighlights();
+    }
+
+    function clearStorageHoverHighlight() {
+      _storageHoverItemId = null;
+      if (!_storageLookupItemId) clearChestHighlights();
+      else updateChestHighlights();
+    }
+
+    function restoreStorageHoverAfterRender() {
+      if (!storageOpen || !_storagePointer) {
+        if (_storageHoverItemId) clearStorageHoverHighlight();
+        return;
+      }
+      const el = document.elementFromPoint(_storagePointer.x, _storagePointer.y);
+      const item = el && typeof el.closest === 'function'
+        ? el.closest('#px-storage-content [data-item-id]')
+        : null;
+      setStorageHoverItem(item ? item.getAttribute('data-item-id') : null);
+    }
 
     function _storageApi() {
       return window.PxCompanionStorage || null;
@@ -3493,11 +3552,14 @@
       if (!layer) return;
       const api = _storageApi();
       const ctx = latestPlayerContext ?? {};
-      if (!_storageLookupItemId || !api) {
+      const highlightId = api && typeof api.activeHighlightItemId === 'function'
+        ? api.activeHighlightItemId(_storageHoverItemId, _storageLookupItemId)
+        : (_storageHoverItemId || _storageLookupItemId);
+      if (!highlightId || !api) {
         layer.innerHTML = '';
         return;
       }
-      const matches = api.findChestsWithItem(ctx.storageChests ?? {}, _storageLookupItemId, _currentMapId());
+      const matches = api.findChestsWithItem(ctx.storageChests ?? {}, highlightId, _currentMapId());
       const cam = latestCameraFrame;
       const canvas = _gameCanvas();
       const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
@@ -3529,6 +3591,54 @@
       if (!tip) return;
       tip.classList.remove('px-chest-tooltip-visible');
       tip.innerHTML = '';
+      _chestTipKey = '';
+    }
+
+    function chestItemName(itemId) {
+      const named = _storageMeta && _storageMeta[itemId] && _storageMeta[itemId].name;
+      if (named) return named;
+      return String(itemId || '').replace(/^itm_/, '').replace(/_/g, ' ');
+    }
+
+    function renderChestTooltipItems(tip, preview) {
+      const items = Array.isArray(preview.items) ? preview.items : [];
+      if (!items.length) return;
+      const row = document.createElement('div');
+      row.className = 'px-chest-tip-items';
+      items.forEach((it) => {
+        const cell = document.createElement('div');
+        cell.className = 'px-chest-tip-item';
+        const qty = document.createElement('span');
+        qty.className = 'px-chest-tip-qty';
+        qty.textContent = '×' + it.qty;
+        const name = it.name || chestItemName(it.itemId);
+        const info = _storageMeta && it.itemId ? _storageMeta[it.itemId] : null;
+        const imageUrl = info && info.imageUrl;
+        if (imageUrl) {
+          const img = document.createElement('img');
+          img.className = 'px-chest-tip-icon';
+          img.src = imageUrl;
+          img.alt = name;
+          img.title = name;
+          img.addEventListener('error', () => {
+            const fallback = document.createElement('span');
+            fallback.className = 'px-chest-tip-name';
+            fallback.textContent = name;
+            fallback.title = name;
+            if (img.parentNode) img.replaceWith(fallback);
+          });
+          cell.appendChild(img);
+        } else {
+          const fallback = document.createElement('span');
+          fallback.className = 'px-chest-tip-name';
+          fallback.textContent = name;
+          fallback.title = name;
+          cell.appendChild(fallback);
+        }
+        cell.appendChild(qty);
+        row.appendChild(cell);
+      });
+      tip.appendChild(row);
     }
 
     function pointerOverCompanionUi(target) {
@@ -3563,19 +3673,53 @@
         hideChestTooltip();
         return;
       }
-      if (!_storageMeta) _loadStorageMeta();
+      if (!_storageMeta) {
+        _loadStorageMeta().then(() => {
+          if (_storageMeta && _chestPointer) updateChestHoverTooltip();
+        });
+      }
       const preview = api.formatChestPreview(hit.chest, {
         mid: hit.mid,
-        nameOf: (id) => {
-          const named = _storageMeta && _storageMeta[id] && _storageMeta[id].name;
-          if (named) return named;
-          return String(id || '').replace(/^itm_/, '').replace(/_/g, ' ');
-        },
+        nameOf: chestItemName,
       });
-      const lines = preview.lines.map((line) => '<div class="px-chest-tip-line">' + _stEsc(line) + '</div>').join('');
-      const more = preview.more > 0 ? '<div class="px-chest-tip-more">+' + preview.more + ' more</div>' : '';
-      const hint = preview.hint ? '<div class="px-chest-tip-hint">' + _stEsc(preview.hint) + '</div>' : '';
-      tip.innerHTML = '<div class="px-chest-tip-title">' + _stEsc(preview.title) + '</div>' + lines + more + hint;
+      const tipKey = [
+        hit.mid,
+        _storageMeta ? 'meta' : 'pending',
+        preview.title,
+        (preview.items || []).map((it) => it.itemId + ':' + it.qty).join(','),
+        preview.more,
+        preview.hint || '',
+      ].join('|');
+      if (_chestTipKey !== tipKey) {
+        tip.innerHTML = '';
+        const title = document.createElement('div');
+        title.className = 'px-chest-tip-title';
+        title.textContent = preview.title;
+        tip.appendChild(title);
+        if (preview.items && preview.items.length) {
+          renderChestTooltipItems(tip, preview);
+        } else if (preview.lines && preview.lines.length) {
+          preview.lines.forEach((line) => {
+            const row = document.createElement('div');
+            row.className = 'px-chest-tip-line';
+            row.textContent = line;
+            tip.appendChild(row);
+          });
+        }
+        if (preview.more > 0) {
+          const more = document.createElement('div');
+          more.className = 'px-chest-tip-more';
+          more.textContent = '+' + preview.more + ' more';
+          tip.appendChild(more);
+        }
+        if (preview.hint) {
+          const hint = document.createElement('div');
+          hint.className = 'px-chest-tip-hint';
+          hint.textContent = preview.hint;
+          tip.appendChild(hint);
+        }
+        _chestTipKey = tipKey;
+      }
       tip.classList.add('px-chest-tooltip-visible');
       const rect = tip.getBoundingClientRect();
       const box = api.chestTooltipRect(hit.screen, { width: rect.width || 160, height: rect.height || 72 }, {
@@ -3589,6 +3733,7 @@
     function wireChestHoverPreview() {
       if (window.__pxChestHoverWired) return;
       window.__pxChestHoverWired = true;
+      _loadStorageMeta();
       window.addEventListener('mousemove', (e) => {
         _chestPointer = { x: e.clientX, y: e.clientY };
         _chestHoverTarget = e.target;
@@ -3662,6 +3807,8 @@
     function closeStorageModal() {
       storageOpen = false;
       _storageLookupItemId = null;
+      _storageHoverItemId = null;
+      _storagePointer = null;
       clearChestHighlights();
       document.getElementById('px-storage-modal').classList.remove('px-modal-visible');
       const lookup = document.getElementById('px-storage-lookup');
@@ -3724,6 +3871,7 @@
         _renderStorageBrowse(content, chests, inv, meta, search);
       }
       renderStorageLookup(meta);
+      restoreStorageHoverAfterRender();
       updateChestHighlights();
       const api = _storageApi();
       if (api && typeof api.restoreScrollTop === 'function') {
@@ -3854,6 +4002,7 @@
         const uniqSrc = [...new Set(sources)].join(', ');
         const row = document.createElement('div');
         row.className = 'px-st-totals-row';
+        row.dataset.itemId = id;
         row.style.cursor = 'pointer';
         if (_storageLookupItemId && String(_storageLookupItemId) === String(id)) {
           row.style.background = '#efe6ff';
@@ -3864,6 +4013,10 @@
           <span class="px-st-totals-qty">\xd7${qty}</span>
           <span class="px-st-totals-detail" title="${_stEsc(uniqSrc)}">${_stEsc(uniqSrc)}</span>`;
         row.addEventListener('click', () => toggleStorageItemLookup(id));
+        row.addEventListener('mouseenter', () => setStorageHoverItem(id));
+        row.addEventListener('mouseleave', () => {
+          if (String(_storageHoverItemId) === String(id)) setStorageHoverItem(null);
+        });
         content.appendChild(row);
       });
     }

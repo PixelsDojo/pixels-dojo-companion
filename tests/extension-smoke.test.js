@@ -232,6 +232,10 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(contentJs.includes('id="px-chest-tooltip"') || contentJs.includes("chestTip.id = 'px-chest-tooltip'"), 'hover chest tooltip should be created');
   assert.ok(contentJs.includes('pointer-events: none'), 'chest tooltip and highlight layer must not block chest clicks');
   assert.ok(contentJs.includes('chestUnderPointer'), 'hover preview should hit-test chests');
+  assert.ok(contentJs.includes('px-chest-tip-icon'), 'chest hover preview should show item icons');
+  assert.ok(contentJs.includes('_chestTipKey'), 'chest hover preview should not rebuild icons on every mouse move');
+  assert.ok(contentJs.includes('setStorageHoverItem'), 'storage item hover should highlight matching chests');
+  assert.ok(contentJs.includes('activeHighlightItemId'), 'hover highlight should restore a pinned lookup');
   assert.ok(contentJs.includes('_storageRenderSignature'), 'storage should not rebuild on every playerContext tick');
   assert.ok(contentJs.includes('restoreScrollTop'), 'storage rebuilds should restore scrollTop');
   assert.ok(injectedJs.includes("coordSpace = 'px'"), 'live chest positions should be marked as pixels');
@@ -247,6 +251,8 @@ test('clicking a storage item looks up and highlights matching chests', () => {
   assert.ok(contentJs.includes('px-chest-highlight-layer'));
   assert.ok(contentJs.includes('px-chest-marker'));
   assert.ok(contentJs.includes('Clear highlight'));
+  assert.ok(contentJs.includes('_storageHoverItemId'), 'storage hover highlight state should exist');
+  assert.ok(contentJs.includes('restoreStorageHoverAfterRender'), 'storage re-renders should not leave a stuck hover highlight');
   assert.ok(injectedJs.includes('_readChestWorldPos'), 'injected.js should read chest world positions');
   assert.ok(injectedJs.includes('ctx.mapId'), 'player context should include the current map id');
 });

@@ -230,23 +230,35 @@
     const title = chestLabel(chest, mid);
     const items = (chest && Array.isArray(chest.items)) ? chest.items : null;
     if (!chest || items == null || (items.length === 0 && chest.capturedAt == null && chest.source == null)) {
-      return { title, lines: [], more: 0, hint: 'Open chest to preview', empty: true };
+      return { title, lines: [], items: [], more: 0, hint: 'Open chest to preview', empty: true };
     }
     if (items.length === 0) {
-      return { title, lines: [], more: 0, hint: 'Empty', empty: true };
+      return { title, lines: [], items: [], more: 0, hint: 'Empty', empty: true };
     }
-    const lines = items.slice(0, cap).map((it) => {
+    const previewItems = items.slice(0, cap).map((it) => {
       const id = it && (it.itemId || it.id);
       const qty = Number(it && (it.qty ?? it.quantity)) || 0;
-      return nameOf(id) + ' × ' + qty;
+      const name = nameOf(id);
+      return { itemId: id ? String(id) : '', qty, name };
     });
+    const lines = previewItems.map((it) => it.name + ' × ' + it.qty);
     return {
       title,
       lines,
+      items: previewItems,
       more: Math.max(0, items.length - cap),
       hint: null,
       empty: false,
     };
+  }
+
+  /**
+   * Hover highlight wins while the pointer is over a Storage item.
+   * Leaving the item restores a click-pinned lookup, if one is active.
+   */
+  function activeHighlightItemId(hoverItemId, pinnedItemId) {
+    if (hoverItemId) return hoverItemId;
+    return pinnedItemId || null;
   }
 
   function chestTooltipRect(anchor, size, viewport) {
@@ -279,5 +291,6 @@
     chestUnderPointer,
     formatChestPreview,
     chestTooltipRect,
+    activeHighlightItemId,
   };
 });

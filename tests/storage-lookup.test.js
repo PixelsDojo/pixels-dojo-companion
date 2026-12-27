@@ -139,6 +139,10 @@ test('hover preview hits the current-map chest and formats item quantities', () 
   });
   assert.strictEqual(preview.title, 'Seed chest');
   assert.deepStrictEqual(preview.lines, ['Popberry × 7', 'Wood × 2']);
+  assert.deepStrictEqual(preview.items, [
+    { itemId: 'itm_popberry', qty: 7, name: 'Popberry' },
+    { itemId: 'itm_wood', qty: 2, name: 'Wood' },
+  ]);
   assert.strictEqual(preview.more, 0);
 
   const miss = storage.chestUnderPointer(chests, 'shareRent', { x: screen.x + 80, y: screen.y + 80 }, cam, canvas);
@@ -151,6 +155,13 @@ test('unscanned chest preview stays a quiet hint', () => {
   const preview = storage.formatChestPreview({ storageName: 'Locked chest' }, { mid: 'z9' });
   assert.strictEqual(preview.hint, 'Open chest to preview');
   assert.strictEqual(preview.lines.length, 0);
+  assert.deepStrictEqual(preview.items, []);
+});
+
+test('hover highlight overrides a pinned lookup and restores it on leave', () => {
+  assert.strictEqual(storage.activeHighlightItemId('itm_wood', 'itm_popberry'), 'itm_wood');
+  assert.strictEqual(storage.activeHighlightItemId(null, 'itm_popberry'), 'itm_popberry');
+  assert.strictEqual(storage.activeHighlightItemId(null, null), null);
 });
 
 test('chest tooltip clamps inside the viewport above the chest', () => {
