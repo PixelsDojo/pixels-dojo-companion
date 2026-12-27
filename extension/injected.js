@@ -2561,6 +2561,7 @@
           [ent.x, ent.y],
           [ent.worldX, ent.worldY],
           [ent.position && ent.position.x, ent.position && ent.position.y],
+          [ent.container && ent.container.x, ent.container && ent.container.y],
         ];
         for (let p = 0; p < pairs.length; p++) {
           const x = pairs[p][0];
@@ -2578,6 +2579,8 @@
       if (pos) {
         entry.x = pos.x;
         entry.y = pos.y;
+        // Live Pixels nodes use Phaser pixel positions, including values under 512.
+        entry.coordSpace = 'px';
       }
       return entry;
     }

@@ -43,7 +43,8 @@
         qty,
         x: typeof chest.x === 'number' ? chest.x : null,
         y: typeof chest.y === 'number' ? chest.y : null,
-        onCurrentMap: !!(currentMapId && landId && String(currentMapId) === landId),
+        coordSpace: chest.coordSpace || null,
+        onCurrentMap: !currentMapId || !landId || String(currentMapId) === landId,
       });
     });
     out.sort((a, b) => b.qty - a.qty || String(a.name).localeCompare(String(b.name)));
@@ -68,18 +69,48 @@
     return null;
   }
 
-  /** Tile coords → pixels when values look like map tiles and the camera is in pixels. */
+  function readChestPos(chest) {
+    const pos = readWorldPos(chest);
+    if (!pos) return null;
+    if (chest && chest.coordSpace) pos.coordSpace = chest.coordSpace;
+    return pos;
+  }
+
+  function cameraNeighborhoodContains(x, y, cam) {
+    if (!cam || !(cam.worldWidth > 0) || !(cam.worldHeight > 0)) return false;
+    const scrollX = typeof cam.scrollX === 'number' ? cam.scrollX : 0;
+    const scrollY = typeof cam.scrollY === 'number' ? cam.scrollY : 0;
+    const relX = (x - scrollX) / cam.worldWidth;
+    const relY = (y - scrollY) / cam.worldHeight;
+    return relX >= -1.5 && relX <= 2.5 && relY >= -1.5 && relY <= 2.5;
+  }
+
+  /**
+   * Pixels chest nodes expose pixel positions. A raw point under 512 can still
+   * be pixels when the camera is looking near the map origin. Scale by 32 only
+   * when the raw point is outside the camera neighborhood and the scaled point
+   * lands near the camera. Explicit coordSpace "px" never scales.
+   */
   function normalizeWorldPos(pos, cam) {
     if (!pos) return null;
-    let x = pos.x;
-    let y = pos.y;
+    const x = pos.x;
+    const y = pos.y;
+    if (pos.coordSpace === 'px' || pos.units === 'px') return { x, y };
+    if (cameraNeighborhoodContains(x, y, cam)) return { x, y };
     const looksLikeTiles = Math.abs(x) < 512 && Math.abs(y) < 512;
-    const camLooksLikePixels = cam && cam.worldWidth > 800;
-    if (looksLikeTiles && camLooksLikePixels) {
-      x *= 32;
-      y *= 32;
+    if (looksLikeTiles && cameraNeighborhoodContains(x * 32, y * 32, cam)) {
+      return { x: x * 32, y: y * 32 };
     }
     return { x, y };
+  }
+
+  /** Keep a scroll container's position across a DOM rebuild. */
+  function restoreScrollTop(el, previous) {
+    if (!el) return 0;
+    const max = Math.max(0, (el.scrollHeight || 0) - (el.clientHeight || 0));
+    const next = Math.max(0, Math.min(max, Number(previous) || 0));
+    el.scrollTop = next;
+    return next;
   }
 
   function worldToScreenPoint(worldX, worldY, cam, canvasRect) {
@@ -170,7 +201,7 @@
     Object.keys(src).forEach((mid) => {
       const chest = src[mid];
       if (!chestOnMap(chest, currentMapId)) return;
-      const raw = readWorldPos(chest);
+      const raw = readChestPos(chest);
       const pos = normalizeWorldPos(raw, cam);
       if (!pos) return;
       const screen = worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
@@ -238,7 +269,9 @@
     itemQtyInChest,
     findChestsWithItem,
     readWorldPos,
+    readChestPos,
     normalizeWorldPos,
+    restoreScrollTop,
     worldToScreenPoint,
     dockStorageRect,
     chestLabel,

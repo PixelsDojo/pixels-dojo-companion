@@ -346,6 +346,7 @@
             source:      data.source      ?? null,
             x:           typeof data.x === 'number' ? data.x : null,
             y:           typeof data.y === 'number' ? data.y : null,
+            coordSpace:  data.coordSpace || null,
           };
           await storageSetKey(`chestCache_${mid}`, chestVal);
           // Also persist to backend so data survives reinstall
@@ -3498,12 +3499,14 @@
       }
       const matches = api.findChestsWithItem(ctx.storageChests ?? {}, _storageLookupItemId, _currentMapId());
       const cam = latestCameraFrame;
-      const canvas = document.querySelector('canvas');
+      const canvas = _gameCanvas();
       const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
       layer.innerHTML = '';
       matches.forEach((hit) => {
         if (!hit.onCurrentMap) return;
-        const raw = (typeof hit.x === 'number' && typeof hit.y === 'number') ? { x: hit.x, y: hit.y } : null;
+        const raw = (typeof hit.x === 'number' && typeof hit.y === 'number')
+          ? { x: hit.x, y: hit.y, coordSpace: hit.coordSpace || null }
+          : null;
         const pos = api.normalizeWorldPos(raw, cam);
         if (!pos || !cam || !canvasRect) return;
         const screen = api.worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
@@ -3546,7 +3549,7 @@
         return;
       }
       const cam = latestCameraFrame;
-      const canvas = document.querySelector('canvas');
+      const canvas = _gameCanvas();
       const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
       const ctx = latestPlayerContext ?? {};
       const hit = api.chestUnderPointer(
@@ -3668,10 +3671,43 @@
       }
     }
 
+    let _storageRenderKey = '';
+
+    function _storageRenderSignature(ctx) {
+      const chests = (ctx && ctx.storageChests) || {};
+      const inv = (ctx && ctx.inventory) || {};
+      const search = document.getElementById('px-storage-search')?.value ?? '';
+      return JSON.stringify({
+        mode: _storageMode,
+        lookup: _storageLookupItemId,
+        search,
+        inv,
+        chests: Object.keys(chests).sort().map((mid) => {
+          const chest = chests[mid] || {};
+          return [mid, chest.landId, chest.capturedAt, chest.x, chest.y, chest.items];
+        }),
+      });
+    }
+
+    function _gameCanvas() {
+      const canvases = [...document.querySelectorAll('canvas')].filter((c) => {
+        const r = c.getBoundingClientRect();
+        return r.width > 200 && r.height > 200;
+      });
+      canvases.sort((a, b) => (b.getBoundingClientRect().width * b.getBoundingClientRect().height) - (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
+      return canvases[0] || document.querySelector('canvas');
+    }
+
     async function _renderStorage() {
       const content = document.getElementById('px-storage-content');
       if (!content) return;
-      content.innerHTML = '<div style="padding:12px;font-size:8px;color:#888;font-family:inherit">Loading…</div>';
+      const lookup = document.getElementById('px-storage-lookup');
+      const prevScroll = content.scrollTop;
+      const prevLookupScroll = lookup ? lookup.scrollTop : 0;
+      const hadContent = content.childElementCount > 0 && !/^Loading/.test(content.textContent || '');
+      if (!hadContent) {
+        content.innerHTML = '<div style="padding:12px;font-size:8px;color:#888;font-family:inherit">Loading…</div>';
+      }
 
       const meta = await _loadStorageMeta();
       if (!document.getElementById('px-storage-modal')?.classList.contains('px-modal-visible')) return;
@@ -3689,6 +3725,15 @@
       }
       renderStorageLookup(meta);
       updateChestHighlights();
+      const api = _storageApi();
+      if (api && typeof api.restoreScrollTop === 'function') {
+        api.restoreScrollTop(content, prevScroll);
+        if (lookup) api.restoreScrollTop(lookup, prevLookupScroll);
+      } else {
+        content.scrollTop = prevScroll;
+        if (lookup) lookup.scrollTop = prevLookupScroll;
+      }
+      _storageRenderKey = _storageRenderSignature(ctx);
     }
 
     function _renderStorageBrowse(content, chests, inv, meta, search) {
@@ -4545,10 +4590,13 @@
       if (notebookOpen && notebookTab === 'diary') {
         renderTodayXp();
       }
-      // Live-refresh storage modal if open
+      // Live-refresh storage only when chest/inventory data actually changed.
+      // Rebuilding the list on every 200 ms playerContext tick resets scrollTop
+      // and makes Storage look stuck.
       if (storageOpen) {
-        _renderStorage();
-        updateStorageDock();
+        const key = _storageRenderSignature(data);
+        if (key !== _storageRenderKey) _renderStorage();
+        else updateStorageDock();
       }
       if (taskboardDrawerOpen) {
         renderTaskboardDrawer();

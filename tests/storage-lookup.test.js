@@ -80,9 +80,25 @@ test('worldToScreenPoint maps chest world coords through cameraFrame', () => {
   assert.strictEqual(screen.onScreen, true);
 });
 
-test('normalizeWorldPos converts tile coords when the camera is in pixels', () => {
-  const pos = storage.normalizeWorldPos({ x: 10, y: 4 }, { worldWidth: 1920, worldHeight: 1080 });
-  assert.deepStrictEqual(pos, { x: 320, y: 128 });
+test('normalizeWorldPos keeps pixel coords under 512 when they sit in the camera view', () => {
+  const cam = { scrollX: 0, scrollY: 0, worldWidth: 1366, worldHeight: 768 };
+  const pos = storage.normalizeWorldPos({ x: 400, y: 300 }, cam);
+  assert.deepStrictEqual(pos, { x: 400, y: 300 });
+  const marked = storage.normalizeWorldPos({ x: 400, y: 300, coordSpace: 'px' }, cam);
+  assert.deepStrictEqual(marked, { x: 400, y: 300 });
+});
+
+test('normalizeWorldPos converts tile coords when only the scaled point meets the camera', () => {
+  const cam = { scrollX: 2000, scrollY: 1800, worldWidth: 1366, worldHeight: 768 };
+  const pos = storage.normalizeWorldPos({ x: 70, y: 60 }, cam);
+  assert.deepStrictEqual(pos, { x: 2240, y: 1920 });
+});
+
+test('restoreScrollTop keeps the Storage list position across a rebuild', () => {
+  const el = { scrollTop: 0, scrollHeight: 640, clientHeight: 180 };
+  assert.strictEqual(storage.restoreScrollTop(el, 175), 175);
+  assert.strictEqual(el.scrollTop, 175);
+  assert.strictEqual(storage.restoreScrollTop(el, 9999), 460);
 });
 
 test('readWorldPos accepts Phaser x/y and Colyseus position objects', () => {

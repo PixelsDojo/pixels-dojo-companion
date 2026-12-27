@@ -232,6 +232,9 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(contentJs.includes('id="px-chest-tooltip"') || contentJs.includes("chestTip.id = 'px-chest-tooltip'"), 'hover chest tooltip should be created');
   assert.ok(contentJs.includes('pointer-events: none'), 'chest tooltip and highlight layer must not block chest clicks');
   assert.ok(contentJs.includes('chestUnderPointer'), 'hover preview should hit-test chests');
+  assert.ok(contentJs.includes('_storageRenderSignature'), 'storage should not rebuild on every playerContext tick');
+  assert.ok(contentJs.includes('restoreScrollTop'), 'storage rebuilds should restore scrollTop');
+  assert.ok(injectedJs.includes("coordSpace = 'px'"), 'live chest positions should be marked as pixels');
   const marketJsExact = read('extension/market-filter.js');
   assert.ok(marketJsExact.includes('rowItemTitle(row) === needle'), 'Marketplace matching must be exact');
   assert.ok(!marketJsExact.includes('label.includes(needle)'), 'Marketplace matching must not use substring includes');
