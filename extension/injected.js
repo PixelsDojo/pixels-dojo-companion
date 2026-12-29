@@ -80,7 +80,7 @@
   const _BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion';
   // Extension version, sent as ?v= on every backend call so the server logs show
   // which versions are still in use. Must match manifest.json "version".
-  const _EXT_VERSION = '0.3.5';
+  const _EXT_VERSION = '0.3.6';
   function _backend(path) {
     return _BACKEND_URL + path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + _EXT_VERSION;
   }
@@ -658,53 +658,6 @@
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // Industry-state extraction — Step 2 reader / shaper / diff helpers.
-  // ---------------------------------------------------------------------------
-
-  // Convert a Colyseus ArraySchema of GGenericExecuteTracker to a plain object.
-  // Numeric strings are coerced to numbers for cleaner downstream use.
-  function trackersToRecord(trackers) {
-    const result = {};
-    if (!trackers || typeof trackers.forEach !== 'function') return result;
-    trackers.forEach((tracker) => {
-      if (!tracker?.name) return;
-      const raw = tracker.value ?? '';
-      const num = Number(raw);
-      result[tracker.name] = raw !== '' && !isNaN(num) ? num : raw;
-    });
-    return result;
-  }
-
-  // Read room.state.entities and return only industry entities as raw extraction
-  // records. Returns null when the state or game library is not yet available.
-  function readIndustryState(room) {
-    const entities = room?.state?.entities;
-    if (!entities || typeof entities.forEach !== 'function') return null;
-
-    const library = globalThis.gameLibrary?.entities;
-    if (!library) return null;
-
-    const result = [];
-    entities.forEach((mapEntity) => {
-      if (!mapEntity?.entity) return;
-      const lib = library[mapEntity.entity];
-      if (!lib?.industry) return; // not an industry entity — skip
-
-      const generic = mapEntity.generic;
-      result.push({
-        mid:              mapEntity.mid      ?? null,
-        entityTypeId:     mapEntity.entity,
-        industryCategory: lib.industry,
-        state:            generic?.state     ?? null,
-        utcRefresh:       generic?.utcRefresh ?? null,
-        utcTarget:        generic?.displayInfo?.utcTarget ?? null,
-        trackers:         trackersToRecord(generic?.trackers),
-      });
-    });
-    return result;
-  }
-
   // Read a named field from generic.statics — handles plain object, native Array,
   // and Colyseus ArraySchema (which has .find() but may not pass Array.isArray()).
   function _readStaticsProp(statics, name) {
@@ -716,88 +669,6 @@
       } catch (_) {}
     }
     return statics[name];
-  }
-
-  // Count soil entities in room.state.entities, grouped by tier.
-  // Returns an object like {4: 62, 3: 10} — empty object when no soil entities found.
-  // Matches any entity whose ID contains "soil" (e.g. ent_farm_soil_04) with a _NN suffix.
-  function readSoilState(room) {
-    const entities = room?.state?.entities;
-    if (!entities || typeof entities.forEach !== 'function') return {};
-
-    const tierCounts = {};
-    entities.forEach((mapEntity) => {
-      if (!mapEntity?.entity) return;
-      const id = mapEntity.entity.toLowerCase();
-
-      // Legacy: ent_farm_soil_04 style — read tier from numeric suffix
-      if (id.includes('soil')) {
-        const m = id.match(/_(\d{2})$/);
-        if (m) {
-          const tier = parseInt(m[1], 10);
-          if (tier > 0) tierCounts[tier] = (tierCounts[tier] ?? 0) + 1;
-          return;
-        }
-      }
-
-      // New: ent_allcrops — read soilTier from generic.statics (may be ArraySchema)
-      if (/allcrops|crop|plot/i.test(id)) {
-        const soilTierRaw = _readStaticsProp(mapEntity?.generic?.statics, 'soilTier');
-        if (soilTierRaw != null) {
-          const tier = parseInt(String(soilTierRaw), 10);
-          if (!isNaN(tier) && tier > 0) tierCounts[tier] = (tierCounts[tier] ?? 0) + 1;
-        }
-      }
-    });
-    return tierCounts;
-  }
-
-  // Read GMapPermissions from room.state.mapPermissions.
-  // Returns a plain object or null if permissions aren't in the room state.
-  function readMapPermissions(room) {
-    const perms = room?.state?.mapPermissions;
-    if (!perms) return null;
-
-    const use = [];
-    if (typeof perms.use?.forEach === 'function') {
-      perms.use.forEach((role) => { if (role) use.push(role); });
-    }
-
-    const useByIndustry = {};
-    if (typeof perms.useByIndustry?.forEach === 'function') {
-      perms.useByIndustry.forEach((access, industry) => {
-        const roles = [];
-        if (typeof access?.roles?.forEach === 'function') {
-          access.roles.forEach((r) => { if (r) roles.push(r); });
-        }
-        useByIndustry[industry] = roles;
-      });
-    }
-
-    return { use, useByIndustry };
-  }
-
-  // Shape extraction records into the canonical land snapshot object.
-  function shapeLandSnapshot(mapId, industries, permissions, soilTiers) {
-    return {
-      landId:      mapId,
-      observedAt:  Date.now(),
-      permissions: permissions ?? { use: [], useByIndustry: {} },
-      industries:  industries  ?? [],
-      soilTiers:   soilTiers   ?? {},
-    };
-  }
-
-  // Stable diff key: excludes observedAt so an unchanged state doesn't
-  // trigger a spurious save.  utcRefresh IS included — a finished entity
-  // (null → timestamp or vice-versa) is a real change worth persisting.
-  function landSnapshotKey(snapshot) {
-    return JSON.stringify({
-      landId:      snapshot.landId,
-      permissions: snapshot.permissions,
-      industries:  snapshot.industries,
-      soilTiers:   snapshot.soilTiers,
-    });
   }
 
   // ---------------------------------------------------------------------------
@@ -2990,9 +2861,6 @@
           if (!_loggedRooms.has(_sessionId)) {
             _loggedRooms.add(_sessionId);
             _logRoomDiagnostic(_room, _sessionId);
-            // Unlock land report for this mapId only after the new room is confirmed.
-            _landReportAllowedMapId = getScene()?.stateManager?.mapId ?? null;
-            console.log('[land-report] NEW ROOM confirmed, unlocked for mapId=' + _landReportAllowedMapId);
             // Scan statics on new room so crop timers appear immediately on warp.
             setTimeout(_scanStaticsCraftTimers, 500);
           }
@@ -4475,84 +4343,6 @@
         console.error(TAG, 'texture census error:', err);
       }
     }, 5000);
-    // ---- Land industry state — diff-on-change, 1 s interval -----------------
-    // Fires on the first tick that entities are ready (catches page-load-on-land),
-    // then on every change.  Logs [land-report] at each decision point so Lizzy
-    // can filter the DevTools console to "land-report" and see exactly what happens.
-    let lastLandSnapshotKey      = null;
-    let landSnapshotSkipNote     = '';   // tracks last skip reason to avoid log spam
-    let _landReportAllowedMapId  = null; // set only when NEW ROOM is confirmed
-    let _landCensusLoggedMapId   = null; // track which mapId had its census logged
-
-    setInterval(() => {
-      try {
-        const room = getScene()?.stateManager?.room;
-        if (!room?.state?.entities) {
-          if (landSnapshotSkipNote !== 'no-entities') {
-            landSnapshotSkipNote = 'no-entities';
-            console.log('[land-report] skipped: room.state.entities not ready yet');
-          }
-          return;
-        }
-
-        const mapId = getScene()?.stateManager?.mapId;
-        if (!mapId) {
-          if (landSnapshotSkipNote !== 'no-mapid') {
-            landSnapshotSkipNote = 'no-mapid';
-            console.log('[land-report] skipped: no mapId from stateManager');
-          }
-          return;
-        }
-
-        // Guard: only send report after NEW ROOM has been confirmed for this mapId.
-        if (mapId !== _landReportAllowedMapId) {
-          if (landSnapshotSkipNote !== 'waiting-new-room') {
-            landSnapshotSkipNote = 'waiting-new-room';
-            console.log('[land-report] skipped: waiting for NEW ROOM confirmation for mapId=' + mapId);
-          }
-          return;
-        }
-
-        // Log top-15 entity typeIds once per land visit (debug only).
-        if (window.PX_COMPANION_DEBUG && _landCensusLoggedMapId !== mapId) {
-          _landCensusLoggedMapId = mapId;
-          try {
-            const typeCounts = {};
-            room.state.entities.forEach(e => {
-              const t = String(e?.entity ?? 'unknown');
-              typeCounts[t] = (typeCounts[t] ?? 0) + 1;
-            });
-            const sorted = Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).slice(0, 15);
-            console.log('[land-report] entity census for ' + mapId + ' (top 15):',
-              sorted.map(([t, c]) => t + '×' + c).join(', '));
-          } catch (_) {}
-        }
-
-        landSnapshotSkipNote = '';   // clear once we have valid state
-
-        const industries  = readIndustryState(room) ?? [];
-        const permissions = readMapPermissions(room);
-        const soilTiers   = readSoilState(room);
-        const snapshot    = shapeLandSnapshot(mapId, industries, permissions, soilTiers);
-        const key         = landSnapshotKey(snapshot);
-
-        if (key === lastLandSnapshotKey) return;   // stable — no log to avoid spam
-        lastLandSnapshotKey = key;
-
-        console.log(`[land-report] sending: land ${mapId}, ${industries.length} industries`);
-        saveToCompanion('landSnapshot', snapshot);
-        const soilTotal = Object.values(soilTiers).reduce((s, n) => s + n, 0);
-        handleStateUpdate('land industry snapshot', {
-          landId:        snapshot.landId,
-          industryCount: snapshot.industries.length,
-          soilCount:     soilTotal,
-          observedAt:    snapshot.observedAt,
-        });
-        console.log(`[land-report] server: snapshot saved for land ${mapId}`);
-      } catch (err) {
-        console.error('[land-report] error in snapshot:', err);
-      }
-    }, 1000);
 
     _pdcCollectLiveStorage = function () {
       const found = [];
@@ -4675,7 +4465,7 @@
   window.pdcDiag = async function pdcDiag() {
     const content = await _pdcAskContent();
     const report = {
-      version: (content && content.version) || '0.3.5',
+      version: (content && content.version) || '0.3.6',
       commit: (content && content.commit) || PDC_COMMIT,
       mapId: _pdcCurrentMapId() ?? (content && content.mapId) ?? null,
       liveStorage: _pdcLiveStorageEntities(),

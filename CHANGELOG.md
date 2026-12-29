@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.6 — 29 December 2026
+
+### What's new
+
+**Land finder removed**
+Pixels now has a built-in Industry Search panel, so the companion no longer scans each land you visit or uploads land id, permissions, industries, and soil to the Pixels Dojo server. Chest finder, storage, Pixin chat, taskboard, diary, notebook, and marketplace features are unchanged.
+
+---
 ## v0.3.5 — 26 December 2026
 
 ### What's new
