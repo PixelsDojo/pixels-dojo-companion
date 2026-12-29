@@ -62,7 +62,9 @@
 
   function pdcLog(step, detail) {
     if (!pdcDebugOn()) return;
-    window.console.log(TAG, '[pdcDebug]', step, detail);
+    let text = '';
+    try { text = JSON.stringify(detail); } catch (_) { text = String(detail); }
+    window.console.log(TAG, '[pdcDebug] ' + step + ' ' + text);
   }
 
   // Backend: the companion API on the Pixels Dojo site.

@@ -2471,7 +2471,7 @@
 
       // ── room.state.storage — top-level MapSchema (may be player inventory) ──
       if (state.storage && typeof state.storage.size === 'number') {
-        console.log(TAG, '[room][storage] room.state.storage: MapSchema size=' + state.storage.size);
+        console.log(TAG, '[room][storage] room.state.storage is the open chest container, not the farm chest list. size=' + state.storage.size);
         let entryCount = 0;
         const doForEach = typeof state.storage.forEach === 'function'
           ? (cb) => state.storage.forEach(cb)
@@ -2575,9 +2575,12 @@
       if (!ent || typeof ent !== 'object') return false;
       const typeId = ent.entity || ent.entityType || null;
       const lib = _libraryEntity(typeId);
+      // Map chests on a live farm often have no storage field at all.
+      // The library type is the reliable signal. Trash stays excluded.
       const storage = ent.storage || (lib && lib.storage) || null;
       if (storage && storage.transient) return false;
       if (lib && lib.type === 'storage') return true;
+      if (!ent.storage && lib && lib.storage && lib.storage.transient) return false;
       if (!storage || typeof storage !== 'object') return false;
       if (storage.slots) return true;
       if (typeof storage.slotCount === 'number' && storage.slotCount > 0) return true;
@@ -2650,44 +2653,71 @@
       return null;
     }
 
-    function _readChestWorldPos(mid) {
-      const scene = getScene();
-      const room = scene?.stateManager?.room;
-      const sources = [
-        _lookupEntity(scene?.entities, mid),
-        _lookupEntity(room?.state?.entities, mid),
-        _lookupEntity(scene?.stateManager?.selfPlayer?.entities, mid),
+    function _readEntityPos(ent, source) {
+      if (!ent) return null;
+      // Phaser scene nodes use pixel x/y. Colyseus map entities use tile position.
+      const pixelPairs = [
+        [ent.container && ent.container.x, ent.container && ent.container.y, 'scene'],
+        [ent.x, ent.y, source === 'scene' ? 'scene' : null],
+        [ent.worldX, ent.worldY, 'scene'],
       ];
-      for (let i = 0; i < sources.length; i++) {
-        const ent = sources[i];
-        if (!ent) continue;
-        const pairs = [
-          [ent.x, ent.y],
-          [ent.worldX, ent.worldY],
-          [ent.position && ent.position.x, ent.position && ent.position.y],
-          [ent.container && ent.container.x, ent.container && ent.container.y],
-        ];
-        for (let p = 0; p < pairs.length; p++) {
-          const x = pairs[p][0];
-          const y = pairs[p][1];
-          if (typeof x === 'number' && typeof y === 'number' && isFinite(x) && isFinite(y)) {
-            return { x, y, source: i === 0 ? 'scene' : (i === 1 ? 'room' : 'selfPlayer') };
-          }
+      for (let i = 0; i < pixelPairs.length; i++) {
+        const x = pixelPairs[i][0];
+        const y = pixelPairs[i][1];
+        const space = pixelPairs[i][2];
+        if (space && typeof x === 'number' && typeof y === 'number' && isFinite(x) && isFinite(y)) {
+          return { x, y, source: source || 'scene', coordSpace: 'px' };
         }
+      }
+      const tx = ent.position && ent.position.x;
+      const ty = ent.position && ent.position.y;
+      if (typeof tx === 'number' && typeof ty === 'number' && isFinite(tx) && isFinite(ty)) {
+        return { x: tx, y: ty, source: source || 'position', coordSpace: 'tile' };
       }
       return null;
     }
 
-    function _attachChestWorldPos(mid, entry) {
-      const pos = _readChestWorldPos(mid);
+    function _readChestWorldPos(mid, mapEntityId) {
+      const scene = getScene();
+      const room = scene?.stateManager?.room;
+      const ids = [];
+      if (mapEntityId) ids.push(String(mapEntityId));
+      if (mid != null && ids.indexOf(String(mid)) === -1) ids.push(String(mid));
+      for (let n = 0; n < ids.length; n++) {
+        const id = ids[n];
+        const scenePos = _readEntityPos(_lookupEntity(scene?.entities, id), 'scene');
+        if (scenePos) return scenePos;
+        const roomPos = _readEntityPos(_lookupEntity(room?.state?.entities, id), 'room');
+        if (roomPos) return roomPos;
+      }
+      const playerEnt = _lookupEntity(scene?.stateManager?.selfPlayer?.entities, mid);
+      return _readEntityPos(playerEnt, 'selfPlayer');
+    }
+
+    function _attachChestWorldPos(mid, entry, mapEntityId) {
+      const pos = _readChestWorldPos(mid, mapEntityId || (entry && entry.mapEntityId));
       if (pos) {
         entry.x = pos.x;
         entry.y = pos.y;
         entry.posSource = pos.source || 'entity';
-        // Live Pixels nodes use Phaser pixel positions, including values under 512.
-        entry.coordSpace = 'px';
+        entry.coordSpace = pos.coordSpace || 'tile';
       }
       return entry;
+    }
+
+    function _logChestSummary(entry, mid) {
+      console.log(TAG, '[pdcDebug] chest ' + JSON.stringify({
+        typeId: entry.entityType || null,
+        mid: String(mid),
+        mapEntityId: entry.mapEntityId || null,
+        classified: true,
+        posSource: entry.posSource || null,
+        x: entry.x ?? null,
+        y: entry.y ?? null,
+        coordSpace: entry.coordSpace || null,
+        items: Array.isArray(entry.items) ? entry.items.length : 0,
+        landId: entry.landId || null,
+      }));
     }
 
     // Extract items from a storage/chest message and cache by mid.
@@ -4124,9 +4154,8 @@
           const items = _readStorageItems(playerEntity.storage);
 
           const midStr = String(mid);
-          const mapEnt = mapEntities
-            ? (typeof mapEntities.get === 'function' ? mapEntities.get(midStr) : null)
-            : null;
+          const mapEntityId = playerEntity.mapEntity_id ? String(playerEntity.mapEntity_id) : midStr;
+          const mapEnt = _lookupEntity(mapEntities, mapEntityId) || _lookupEntity(mapEntities, midStr);
 
           const entityType  = playerEntity.entity ?? mapEnt?.entity ?? null;
           const storageName = playerEntity.storage?.name ?? mapEnt?.storage?.name ?? null;
@@ -4143,29 +4172,33 @@
             entityType:  entityType  ? String(entityType)  : null,
             storageName: storageName ? String(storageName) : null,
             landId:      entityMapId ?? (mapEnt ? mapId : null) ?? existing?.landId ?? null,
+            mapEntityId,
           };
-          _attachChestWorldPos(midStr, newEntries[midStr]);
+          _attachChestWorldPos(midStr, newEntries[midStr], mapEntityId);
           if (newEntries[midStr].x == null) {
-            const pos = _posFromEntity(mapEnt) || _posFromEntity(playerEntity);
+            const pos = _readEntityPos(mapEnt, 'room') || _readEntityPos(playerEntity, 'selfPlayer');
             if (pos) {
               newEntries[midStr].x = pos.x;
               newEntries[midStr].y = pos.y;
-              newEntries[midStr].coordSpace = 'px';
-              newEntries[midStr].posSource = mapEnt ? 'mapEntity' : 'playerEntity';
+              newEntries[midStr].coordSpace = pos.coordSpace;
+              newEntries[midStr].posSource = pos.source;
             }
           }
           if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
             newEntries[midStr].x = existing.x;
             newEntries[midStr].y = existing.y;
             newEntries[midStr].posSource = existing.posSource || 'previous';
+            if (existing.coordSpace) newEntries[midStr].coordSpace = existing.coordSpace;
           }
+          _logChestSummary(newEntries[midStr], midStr);
         });
 
         // Map entities include special storage whose names do not say "chest".
         // Cache them even when slots have not synced yet, so hover can still find them.
         _forEachEntity(mapEntities, (mapEnt, mid) => {
-          const midStr = String(mid);
-          if (newEntries[midStr] || !_isStorageContainer(mapEnt)) return;
+          const midStr = String(mapEnt && mapEnt.mid ? mapEnt.mid : mid);
+          const already = Object.keys(newEntries).some((key) => key === midStr || newEntries[key].mapEntityId === midStr);
+          if (already || !_isStorageContainer(mapEnt)) return;
           const items = _readStorageItems(mapEnt.storage);
           const entityType = mapEnt.entity ?? mapEnt.entityType ?? null;
           const lib = _libraryEntity(entityType);
@@ -4178,30 +4211,30 @@
             entityType: entityType ? String(entityType) : null,
             storageName: mapEnt.storage?.name ? String(mapEnt.storage.name) : (existing?.storageName || null),
             landId: mapEnt.mapId ? String(mapEnt.mapId) : (mapId != null ? String(mapId) : (existing?.landId ?? null)),
+            mapEntityId: midStr,
           };
-          _attachChestWorldPos(midStr, newEntries[midStr]);
+          _attachChestWorldPos(midStr, newEntries[midStr], midStr);
           if (newEntries[midStr].x == null) {
-            const pos = _posFromEntity(mapEnt);
+            const pos = _readEntityPos(mapEnt, 'room');
             if (pos) {
               newEntries[midStr].x = pos.x;
               newEntries[midStr].y = pos.y;
-              newEntries[midStr].coordSpace = 'px';
-              newEntries[midStr].posSource = 'mapEntity';
+              newEntries[midStr].coordSpace = pos.coordSpace;
+              newEntries[midStr].posSource = pos.source;
             }
           }
           if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
             newEntries[midStr].x = existing.x;
             newEntries[midStr].y = existing.y;
             newEntries[midStr].posSource = existing.posSource || 'previous';
+            if (existing.coordSpace) newEntries[midStr].coordSpace = existing.coordSpace;
           }
-          if (newEntries[midStr].x == null) {
-            console.log(TAG, '[pdcDebug] storage chest has no world position', midStr, entityType);
-          }
+          _logChestSummary(newEntries[midStr], midStr);
         });
 
         const _hashable = {};
         for (const [_m, _e] of Object.entries(newEntries)) {
-          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId, x: _e.x, y: _e.y };
+          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId, x: _e.x, y: _e.y, coordSpace: _e.coordSpace, mapEntityId: _e.mapEntityId };
         }
         const hash = JSON.stringify(_hashable);
         if (hash === _lastSelfPlayerChestHash) return;

@@ -241,6 +241,9 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(contentJs.includes('pdcDiagRequest'), 'content script should answer pdcDiag()');
   assert.ok(contentJs.includes('Open this chest once to load its contents') || read('extension/storage-lookup.js').includes('Open this chest once to load its contents'), 'missing chest contents should show a reason');
   assert.ok(contentJs.includes('pdcRememberError'), 'preview and highlight failures should be recorded');
+  assert.ok(contentJs.includes('JSON.stringify(detail)'), 'debug logs should print flat JSON strings');
+  assert.ok(injectedJs.includes('mapEntity_id'), 'chest positions should follow the map entity id');
+  assert.ok(injectedJs.includes("coordSpace: 'tile'"), 'Colyseus chest positions should stay in tile units');
   assert.ok(contentJs.includes('repeat(6, 40px)'), 'chest hover grid should be 6 slots wide');
   assert.ok(injectedJs.includes('_isStorageContainer'), 'storage scan should use the game storage type, not chest names');
   assert.ok(contentJs.includes('_chestTipKey'), 'chest hover preview should not rebuild icons on every mouse move');
@@ -248,7 +251,8 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(contentJs.includes('activeHighlightItemId'), 'hover highlight should restore a pinned lookup');
   assert.ok(contentJs.includes('_storageRenderSignature'), 'storage should not rebuild on every playerContext tick');
   assert.ok(contentJs.includes('restoreScrollTop'), 'storage rebuilds should restore scrollTop');
-  assert.ok(injectedJs.includes("coordSpace = 'px'"), 'live chest positions should be marked as pixels');
+  assert.ok(injectedJs.includes("coordSpace: 'px'"), 'Phaser chest sprites should stay in pixel units');
+  assert.ok(injectedJs.includes("coordSpace: 'tile'"), 'Colyseus chest positions should stay in tile units');
   const marketJsExact = read('extension/market-filter.js');
   assert.ok(marketJsExact.includes('rowItemTitle(row) === needle'), 'Marketplace matching must be exact');
   assert.ok(!marketJsExact.includes('label.includes(needle)'), 'Marketplace matching must not use substring includes');

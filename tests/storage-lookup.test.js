@@ -389,6 +389,57 @@ test('a chest whose slots have not loaded asks the player to open it', () => {
   assert.deepStrictEqual(preview.items, []);
 });
 
+test('shareRent374197 map chests classify from the library and hover from tile positions', () => {
+  const library = {
+    ent_xmasStorage_24: { type: 'storage', storage: { slotCount: 36, transient: false } },
+    ent_neonchest: { type: 'storage', storage: { slotCount: 24, transient: false } },
+    ent_woodchest_02: { type: 'storage', storage: { slotCount: 10, transient: false } },
+  };
+  const mapEntities = {
+    '677b4fef015d8a074d6a086f': { mid: '677b4fef015d8a074d6a086f', entity: 'ent_xmasStorage_24', position: { x: 84, y: 88 } },
+    '6985880bc4f7fe76522c3d71': { mid: '6985880bc4f7fe76522c3d71', entity: 'ent_neonchest', position: { x: 86, y: 90 } },
+    '6a44e630f7c47a7272abb3eb': { mid: '6a44e630f7c47a7272abb3eb', entity: 'ent_woodchest_02', position: { x: 88, y: 87 } },
+  };
+  Object.keys(mapEntities).forEach((mid) => {
+    const ent = mapEntities[mid];
+    assert.strictEqual(ent.storage, undefined);
+    assert.strictEqual(storage.isStorageContainer(ent, library[ent.entity]), true);
+    assert.strictEqual(storage.mapEntityIdForChest({ mapEntity_id: mid }, 'player-mid'), mid);
+  });
+
+  const chests = {
+    playerXmas: {
+      entityType: 'ent_xmasStorage_24', landId: 'shareRent374197', mapEntityId: '677b4fef015d8a074d6a086f',
+      x: 84, y: 88, coordSpace: 'tile',
+      items: [{ item: 'itm_tatoseeds', quantity: 4 }],
+    },
+    playerNeon: {
+      entityType: 'ent_neonchest', landId: 'shareRent374197', mapEntityId: '6985880bc4f7fe76522c3d71',
+      x: 86, y: 90, coordSpace: 'tile',
+      items: [{ item: 'itm_tatoseeds', quantity: 2 }, { item: 'itm_cubecumber', quantity: 6 }],
+    },
+    playerWood: {
+      entityType: 'ent_woodchest_02', landId: 'shareRent374197', mapEntityId: '6a44e630f7c47a7272abb3eb',
+      x: 88, y: 87, coordSpace: 'tile',
+      items: [{ item: 'itm_tatoseeds', quantity: 1 }],
+    },
+  };
+  const hits = storage.findChestsWithItem(chests, 'itm_tatoseeds', 'shareRent374197');
+  assert.strictEqual(hits.length, 3);
+  const cam = { scrollX: 2640, scrollY: 2774, worldWidth: 854, worldHeight: 598 };
+  const canvas = { left: 0, top: 0, width: 854, height: 598 };
+  const explained = storage.explainChestHighlights(hits, cam, canvas);
+  assert.strictEqual(explained.targets.length, 3);
+  assert.strictEqual(explained.skips.length, 0);
+
+  const neon = storage.worldToScreenPoint(86 * 32, 90 * 32, cam, canvas);
+  const hover = storage.chestUnderPointer(chests, 'shareRent374197', { x: neon.x, y: neon.y }, cam, canvas);
+  assert.ok(hover, 'hover should hit the neon chest from its tile position');
+  assert.strictEqual(hover.mid, 'playerNeon');
+  const preview = storage.formatChestPreview(hover.chest, { mid: hover.mid });
+  assert.strictEqual(preview.items.length, 2);
+});
+
 test('chest tooltip clamps inside the viewport above the chest', () => {
   const box = storage.chestTooltipRect({ x: 20, y: 30 }, { width: 160, height: 72 }, { width: 1366, height: 768 });
   assert.ok(box.left >= 8);

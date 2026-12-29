@@ -176,6 +176,7 @@
     if (!pos) return null;
     const x = pos.x;
     const y = pos.y;
+    if (pos.coordSpace === 'tile' || pos.units === 'tile') return { x: x * 32, y: y * 32 };
     if (pos.coordSpace === 'px' || pos.units === 'px') return { x, y };
     if (cameraNeighborhoodContains(x, y, cam)) return { x, y };
     const looksLikeTiles = Math.abs(x) < 512 && Math.abs(y) < 512;
@@ -426,6 +427,16 @@
    * carries a storage component with slots. Trash is storage too, but transient,
    * and is left out. Names such as "chest" are not required.
    */
+  /**
+   * Live map chests on a logged-in farm often have no `storage` field.
+   * The game library still marks those type ids as storage. Player chest
+   * records use a different mid and point at the map chest with mapEntity_id.
+   */
+  function mapEntityIdForChest(playerEntity, fallbackMid) {
+    if (playerEntity && playerEntity.mapEntity_id) return String(playerEntity.mapEntity_id);
+    return fallbackMid != null ? String(fallbackMid) : '';
+  }
+
   function isStorageContainer(entity, libraryEntry) {
     if (!entity && !libraryEntry) return false;
     const lib = libraryEntry && typeof libraryEntry === 'object' ? libraryEntry : null;
@@ -497,6 +508,7 @@
     activeHighlightItemId,
     orderStorageLocations,
     isStorageContainer,
+    mapEntityIdForChest,
     chestMarkerSize,
     shortItemName,
   };
