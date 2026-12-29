@@ -3803,10 +3803,6 @@
     function showChestTooltipReason(tip, title, reason) {
       if (!tip) return;
       tip.innerHTML = '';
-      const head = document.createElement('div');
-      head.className = 'px-chest-tip-title';
-      head.textContent = title || 'Chest';
-      tip.appendChild(head);
       const hint = document.createElement('div');
       hint.className = 'px-chest-tip-hint';
       hint.textContent = reason;
@@ -3911,10 +3907,6 @@
       ].join('|');
       if (_chestTipKey !== tipKey) {
         tip.innerHTML = '';
-        const title = document.createElement('div');
-        title.className = 'px-chest-tip-title';
-        title.textContent = preview.title;
-        tip.appendChild(title);
         if (preview.items && preview.items.length) {
           try {
             renderChestTooltipItems(tip, preview);

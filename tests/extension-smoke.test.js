@@ -234,6 +234,7 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(contentJs.includes('chestUnderPointer'), 'hover preview should hit-test chests');
   assert.ok(contentJs.includes('px-chest-tip-icon'), 'chest hover preview should show item icons');
   assert.ok(contentJs.includes('px-chest-tip-grid'), 'chest hover preview should be a 6-slot inventory grid');
+  assert.ok(!contentJs.includes('title.textContent = preview.title'), 'chest hover preview should not show the raw entity type');
   assert.ok(!contentJs.includes("row.className = 'px-chest-tip-line'"), 'chest hover preview must not fall back to a written list');
   assert.ok(contentJs.includes("localStorage.getItem('pdcDebug')"), 'pdcDebug should turn on chest icon diagnostics');
   assert.ok(contentJs.includes('chestHighlightTargets'), 'highlight should draw every matching chest');
