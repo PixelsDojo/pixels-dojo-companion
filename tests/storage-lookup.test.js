@@ -503,6 +503,41 @@ test('shareRent374197 map chests classify from the library and hover from tile p
   assert.strictEqual(preview.items.length, 2);
 });
 
+test('highlight and hover use the chest sprite centre, not the top-left anchor', () => {
+  const cam = { scrollX: 0, scrollY: 0, worldWidth: 320, worldHeight: 320 };
+  const canvas = { left: 0, top: 0, width: 320, height: 320 };
+  const chests = {
+    wood: {
+      storageName: 'Wood chest', landId: 'shareInterior',
+      x: 64, y: 80, coordSpace: 'px',
+      spriteW: 32, spriteH: 32, originX: 0, originY: 0,
+      items: [{ itemId: 'itm_silkfiber', qty: 31 }],
+    },
+    xmas: {
+      storageName: 'Christmas chest', landId: 'shareInterior',
+      x: 160, y: 80, coordSpace: 'px',
+      spriteW: 32, spriteH: 40, originX: 0, originY: 0,
+      items: [{ itemId: 'itm_cloverSeeds', qty: 78 }],
+    },
+  };
+  const woodCenter = storage.chestCenterPos(chests.wood, cam);
+  assert.deepStrictEqual(woodCenter, { x: 80, y: 96 });
+  const xmasCenter = storage.chestCenterPos(chests.xmas, cam);
+  assert.deepStrictEqual(xmasCenter, { x: 176, y: 100 });
+
+  const hits = storage.findChestsWithItem(chests, 'itm_silkfiber', 'shareInterior');
+  const markers = storage.chestHighlightTargets(hits, cam, canvas);
+  assert.strictEqual(markers.length, 1);
+  assert.strictEqual(markers[0].x, 80);
+  assert.strictEqual(markers[0].y, 96);
+
+  const hover = storage.chestUnderPointer(chests, 'shareInterior', { x: 80, y: 96 }, cam, canvas);
+  assert.ok(hover);
+  assert.strictEqual(hover.mid, 'wood');
+  const preview = storage.formatChestPreview(hover.chest, { mid: hover.mid });
+  assert.strictEqual(preview.items[0].qty, 31);
+});
+
 test('chest tooltip clamps inside the viewport above the chest', () => {
   const box = storage.chestTooltipRect({ x: 20, y: 30 }, { width: 160, height: 72 }, { width: 1366, height: 768 });
   assert.ok(box.left >= 8);

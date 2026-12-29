@@ -125,6 +125,10 @@
         x: typeof chest.x === 'number' ? chest.x : null,
         y: typeof chest.y === 'number' ? chest.y : null,
         coordSpace: chest.coordSpace || null,
+        spriteW: typeof chest.spriteW === 'number' ? chest.spriteW : null,
+        spriteH: typeof chest.spriteH === 'number' ? chest.spriteH : null,
+        originX: typeof chest.originX === 'number' ? chest.originX : null,
+        originY: typeof chest.originY === 'number' ? chest.originY : null,
         onCurrentMap: !currentMapId || !landId || sameMapId(currentMapId, landId),
       });
     });
@@ -155,6 +159,22 @@
     if (!pos) return null;
     if (chest && chest.coordSpace) pos.coordSpace = chest.coordSpace;
     return pos;
+  }
+
+  /**
+   * Chest positions are the sprite's top-left anchor. The ring, pointer, and
+   * hover hit all use the sprite centre. Origin defaults to top-left.
+   */
+  function chestCenterPos(chest, cam) {
+    const raw = readChestPos(chest);
+    const pos = normalizeWorldPos(raw, cam);
+    if (!pos) return null;
+    const w = chest && typeof chest.spriteW === 'number' ? chest.spriteW : 0;
+    const h = chest && typeof chest.spriteH === 'number' ? chest.spriteH : 0;
+    if (!(w > 0) || !(h > 0)) return pos;
+    const ox = chest && typeof chest.originX === 'number' ? chest.originX : 0;
+    const oy = chest && typeof chest.originY === 'number' ? chest.originY : 0;
+    return { x: pos.x + (0.5 - ox) * w, y: pos.y + (0.5 - oy) * h };
   }
 
   function cameraNeighborhoodContains(x, y, cam) {
@@ -313,8 +333,7 @@
         skips.push({ mid: hit.mid, name: hit.name, reason: !cam ? 'no-camera' : 'no-canvas' });
         return;
       }
-      const raw = { x: hit.x, y: hit.y, coordSpace: hit.coordSpace || null };
-      const pos = normalizeWorldPos(raw, cam);
+      const pos = chestCenterPos(hit, cam);
       if (!pos) {
         skips.push({ mid: hit.mid, name: hit.name, reason: 'bad-position', x: hit.x, y: hit.y });
         return;
@@ -351,8 +370,7 @@
     Object.keys(src).forEach((mid) => {
       const chest = src[mid];
       if (!chestOnMap(chest, currentMapId)) return;
-      const raw = readChestPos(chest);
-      const pos = normalizeWorldPos(raw, cam);
+      const pos = chestCenterPos(chest, cam);
       if (!pos) return;
       const screen = worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
       if (!screen || !screen.onScreen) return;
@@ -517,6 +535,7 @@
     findChestsWithItem,
     readWorldPos,
     readChestPos,
+    chestCenterPos,
     normalizeWorldPos,
     mergeResolvedChest,
     restoreScrollTop,

@@ -4105,7 +4105,7 @@
 
       function makeSection(labelHtml, countHtml, entries) {
         const wrap = document.createElement('div');
-        wrap.innerHTML = `<div class=”px-st-section-hdr”><span>${labelHtml}</span><span class=”px-st-section-count”>${countHtml}</span></div>`;
+        wrap.innerHTML = `<div class=”px-st-section-hdr”><span>${labelHtml}</span> <span class=”px-st-section-count”>${countHtml}</span></div>`;
         const grid = document.createElement('div');
         grid.style.cssText = GRID_STYLE;
         if (entries.length > 0) {

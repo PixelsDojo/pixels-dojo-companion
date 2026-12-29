@@ -246,6 +246,8 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(injectedJs.includes('mapEntity_id'), 'chest positions should follow the map entity id');
   assert.ok(injectedJs.includes('mergeResolvedChest') || injectedJs.includes('_mergeResolvedChest'), 'saved chest caches must not wipe live chest positions');
   assert.ok(contentJs.includes('repeat(6, 40px)'), 'chest hover grid should be 6 slots wide');
+  assert.ok(contentJs.includes('</span> <span class=”px-st-section-count”>'), 'Storage header should separate the land name from the chest count');
+  assert.ok(read('extension/storage-lookup.js').includes('chestCenterPos'), 'highlight and hover should use the chest sprite centre');
   assert.ok(injectedJs.includes('_isStorageContainer'), 'storage scan should use the game storage type, not chest names');
   assert.ok(contentJs.includes('_chestTipKey'), 'chest hover preview should not rebuild icons on every mouse move');
   assert.ok(contentJs.includes('setStorageHoverItem'), 'storage item hover should highlight matching chests');

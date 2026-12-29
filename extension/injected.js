@@ -2715,6 +2715,63 @@
       return merged;
     }
 
+    function _sizedNode(node) {
+      if (!node) return null;
+      const w = node.displayWidth || node.width;
+      const h = node.displayHeight || node.height;
+      if (typeof w === 'number' && w > 0 && typeof h === 'number' && h > 0) {
+        return { node, w, h };
+      }
+      return null;
+    }
+
+    function _spriteBounds(sceneEnt, lib) {
+      const anchor = sceneEnt && (sceneEnt.container || sceneEnt);
+      let sized = _sizedNode(anchor);
+      if (!sized && anchor) {
+        const kids = anchor.list || anchor.children;
+        if (Array.isArray(kids)) {
+          for (let i = 0; i < kids.length && !sized; i++) sized = _sizedNode(kids[i]);
+        }
+      }
+      if (sized) {
+        // Position is the anchor node's x/y. Use that node's origin when it
+        // has a size; a child sprite only supplies width and height.
+        const originKnown = sized.node === anchor;
+        return {
+          spriteW: sized.w,
+          spriteH: sized.h,
+          originX: originKnown && typeof anchor.originX === 'number' ? anchor.originX : 0,
+          originY: originKnown && typeof anchor.originY === 'number' ? anchor.originY : 0,
+        };
+      }
+      const spriteSize = lib && lib.sprite && lib.sprite.size;
+      if (spriteSize && spriteSize.width > 0 && spriteSize.height > 0) {
+        return { spriteW: spriteSize.width, spriteH: spriteSize.height, originX: 0, originY: 0 };
+      }
+      const phys = lib && lib.physics;
+      const pw = phys && phys.size && phys.size.width;
+      const ph = phys && phys.size && phys.size.height;
+      const oy = phys && phys.offset && typeof phys.offset.y === 'number' ? phys.offset.y : 0;
+      if (typeof pw === 'number' && pw > 0 && typeof ph === 'number' && ph > 0) {
+        return { spriteW: pw, spriteH: ph + oy, originX: 0, originY: 0 };
+      }
+      return { spriteW: 32, spriteH: 32, originX: 0, originY: 0 };
+    }
+
+    function _attachChestSpriteBounds(mid, entry, mapEntityId) {
+      const scene = getScene();
+      const id = mapEntityId || (entry && entry.mapEntityId) || mid;
+      const sceneEnt = _lookupEntity(scene?.entities, id) || _lookupEntity(scene?.entities, mid);
+      const lib = _libraryEntity(entry && entry.entityType);
+      const bounds = _spriteBounds(sceneEnt, lib);
+      entry.spriteW = bounds.spriteW;
+      entry.spriteH = bounds.spriteH;
+      entry.originX = bounds.originX;
+      entry.originY = bounds.originY;
+      return entry;
+    }
+
     function _attachChestWorldPos(mid, entry, mapEntityId) {
       const pos = _readChestWorldPos(mid, mapEntityId || (entry && entry.mapEntityId));
       if (pos) {
@@ -2723,6 +2780,7 @@
         entry.posSource = pos.source || 'entity';
         entry.coordSpace = pos.coordSpace || null;
       }
+      _attachChestSpriteBounds(mid, entry, mapEntityId);
       return entry;
     }
 
@@ -4255,7 +4313,7 @@
 
         const _hashable = {};
         for (const [_m, _e] of Object.entries(newEntries)) {
-          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId, x: _e.x, y: _e.y, coordSpace: _e.coordSpace, mapEntityId: _e.mapEntityId };
+          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId, x: _e.x, y: _e.y, coordSpace: _e.coordSpace, mapEntityId: _e.mapEntityId, spriteW: _e.spriteW, spriteH: _e.spriteH };
         }
         const hash = JSON.stringify(_hashable);
         if (hash === _lastSelfPlayerChestHash) {
@@ -4264,7 +4322,7 @@
           let restored = false;
           for (const [midStr, entry] of Object.entries(newEntries)) {
             const cached = _chestCache[midStr];
-            if (!cached || cached.x !== entry.x || cached.y !== entry.y || cached.posSource !== entry.posSource) {
+            if (!cached || cached.x !== entry.x || cached.y !== entry.y || cached.posSource !== entry.posSource || cached.spriteW !== entry.spriteW || cached.spriteH !== entry.spriteH) {
               _chestCache[midStr] = entry;
               restored = true;
             }
