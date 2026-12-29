@@ -219,8 +219,9 @@
     return { left, top, width, height, mode };
   }
 
-  const CHEST_HIT_WORLD = 28;
-  const TOOLTIP_CAP = 8;
+  const CHEST_HIT_WORLD = 42;
+  const TOOLTIP_CAP = 0;
+  const CHEST_GRID_COLS = 6;
 
   function chestLabel(chest, mid) {
     if (!chest) return mid ? ('Chest ' + mid) : 'Chest';
@@ -240,11 +241,9 @@
    */
   function chestUnderPointer(chests, currentMapId, pointer, cam, canvasRect, hitWorld) {
     if (!pointer || !cam || !canvasRect) return null;
-    const radiusWorld = (typeof hitWorld === 'number' && hitWorld > 0) ? hitWorld : CHEST_HIT_WORLD;
     const cssPerWorld = (cam.worldWidth > 0 && canvasRect.width > 0)
       ? canvasRect.width / cam.worldWidth
       : 1;
-    const radius = Math.max(16, radiusWorld * cssPerWorld);
     let best = null;
     const src = chests && typeof chests === 'object' ? chests : {};
     Object.keys(src).forEach((mid) => {
@@ -255,9 +254,13 @@
       if (!pos) return;
       const screen = worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
       if (!screen || !screen.onScreen) return;
+      const chestHit = (typeof hitWorld === 'number' && hitWorld > 0)
+        ? hitWorld
+        : ((chest && typeof chest.hitWorld === 'number' && chest.hitWorld > 0) ? chest.hitWorld : CHEST_HIT_WORLD);
+      const chestRadius = Math.max(16, chestHit * cssPerWorld);
       const dist = Math.hypot(pointer.x - screen.x, pointer.y - screen.y);
-      if (dist <= radius && (!best || dist < best.dist)) {
-        best = { mid: String(mid), chest, screen, dist, radius };
+      if (dist <= chestRadius && (!best || dist < best.dist)) {
+        best = { mid: String(mid), chest, screen, dist, radius: chestRadius };
       }
     });
     return best;
@@ -273,7 +276,7 @@
    * Unknown / unscanned chests return a quiet "Open chest to preview" hint.
    */
   function formatChestPreview(chest, opts) {
-    const cap = (opts && opts.cap) || TOOLTIP_CAP;
+    const cap = (opts && typeof opts.cap === 'number' && opts.cap > 0) ? opts.cap : TOOLTIP_CAP;
     const nameOf = (opts && typeof opts.nameOf === 'function') ? opts.nameOf : defaultItemName;
     const mid = opts && opts.mid;
     const title = chestLabel(chest, mid);
@@ -286,7 +289,8 @@
     if (items.length === 0) {
       return { title, lines: [], items: [], more: 0, hint: 'Empty', empty: true };
     }
-    const previewItems = items.slice(0, cap).map((it) => {
+    const shown = cap > 0 ? items.slice(0, cap) : items;
+    const previewItems = shown.map((it) => {
       const id = it.itemId;
       const qty = it.qty;
       const named = nameOf(id);
@@ -298,7 +302,7 @@
       title,
       lines,
       items: previewItems,
-      more: Math.max(0, items.length - cap),
+      more: cap > 0 ? Math.max(0, items.length - cap) : 0,
       hint: null,
       empty: false,
     };
@@ -331,6 +335,40 @@
     return list;
   }
 
+  /**
+   * A live entity is storage when the game marks its type as storage, or when it
+   * carries a storage component with slots. Trash is storage too, but transient,
+   * and is left out. Names such as "chest" are not required.
+   */
+  function isStorageContainer(entity, libraryEntry) {
+    if (!entity && !libraryEntry) return false;
+    const lib = libraryEntry && typeof libraryEntry === 'object' ? libraryEntry : null;
+    const live = entity && typeof entity === 'object' ? entity : null;
+    const storage = (live && live.storage) || (lib && lib.storage) || null;
+    if (storage && storage.transient) return false;
+    const type = (lib && lib.type) || (live && (live.entityType || live.type)) || '';
+    if (String(type) === 'storage') return true;
+    if (!storage || typeof storage !== 'object') return false;
+    if (storage.slots) return true;
+    if (typeof storage.slotCount === 'number' && storage.slotCount > 0) return true;
+    if (typeof storage.size === 'number' && storage.size > 0) return true;
+    return false;
+  }
+
+  function chestMarkerSize(cam, canvasRect) {
+    const cssPerWorld = (cam && canvasRect && cam.worldWidth > 0 && canvasRect.width > 0)
+      ? canvasRect.width / cam.worldWidth
+      : 1;
+    return Math.max(46, Math.min(88, Math.round(30 * cssPerWorld)));
+  }
+
+  function shortItemName(name) {
+    const text = String(name || '').trim();
+    if (!text) return 'item';
+    const first = text.split(/\s+/)[0];
+    return first.length > 8 ? first.slice(0, 8) : first;
+  }
+
   function chestTooltipRect(anchor, size, viewport) {
     const vw = viewport && viewport.width ? viewport.width : 1280;
     const vh = viewport && viewport.height ? viewport.height : 720;
@@ -348,6 +386,7 @@
     WIDE_DOCK_MIN_WIDTH,
     CHEST_HIT_WORLD,
     TOOLTIP_CAP,
+    CHEST_GRID_COLS,
     chestItemId,
     listChestItems,
     itemQtyInChest,
@@ -365,5 +404,8 @@
     chestTooltipRect,
     activeHighlightItemId,
     orderStorageLocations,
+    isStorageContainer,
+    chestMarkerSize,
+    shortItemName,
   };
 });

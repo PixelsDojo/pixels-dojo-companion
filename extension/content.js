@@ -1656,48 +1656,66 @@
         }
         #px-chest-tooltip {
           position: fixed; z-index: 99997; pointer-events: none;
-          display: none; max-width: 220px;
-          background: rgba(255, 250, 242, 0.70);
+          display: none; max-width: none;
+          background: rgba(255, 250, 242, 0.88);
           backdrop-filter: blur(4px);
           -webkit-backdrop-filter: blur(4px);
           color: #1a1a1a; border: 2px solid #222; border-radius: 8px;
           box-shadow: 2px 2px 0 #222;
-          padding: 6px 8px;
+          padding: 8px;
           font-family: 'Depixel Klein', 'Kemco pixel', 'VT323', system-ui, sans-serif;
           -webkit-font-smoothing: none;
           font-size: 12px; line-height: 1.35;
         }
         #px-chest-tooltip.px-chest-tooltip-visible { display: block; }
         #px-chest-tooltip .px-chest-tip-title {
-          font-size: 13px; margin-bottom: 3px; color: #1a1a1a;
+          font-size: 13px; margin-bottom: 6px; color: #1a1a1a;
         }
         #px-chest-tooltip .px-chest-tip-line { color: #1a1a1a; }
-        #px-chest-tooltip .px-chest-tip-items {
-          display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center;
+        #px-chest-tooltip .px-chest-tip-grid {
+          display: grid; grid-template-columns: repeat(6, 40px); gap: 4px;
         }
-        #px-chest-tooltip .px-chest-tip-item {
-          display: flex; align-items: center; gap: 2px; min-height: 22px;
+        #px-chest-tooltip .px-chest-tip-slot {
+          position: relative; width: 40px; height: 40px;
+          background: rgba(34, 34, 34, 0.08); border: 1px solid #222; border-radius: 4px;
+          display: flex; align-items: center; justify-content: center; overflow: hidden;
         }
         #px-chest-tooltip .px-chest-tip-icon {
-          width: 22px; height: 22px; image-rendering: pixelated; display: block;
+          width: 34px; height: 34px; image-rendering: pixelated; display: block;
         }
-        #px-chest-tooltip .px-chest-tip-qty { font-size: 11px; color: #1a1a1a; }
+        #px-chest-tooltip .px-chest-tip-qty {
+          position: absolute; right: 1px; bottom: 0;
+          font-size: 10px; line-height: 12px; color: #fff;
+          background: rgba(0, 0, 0, 0.68); border-radius: 2px; padding: 0 2px;
+        }
         #px-chest-tooltip .px-chest-tip-name {
-          font-size: 11px; color: #1a1a1a; max-width: 88px;
+          font-size: 9px; color: #1a1a1a; max-width: 36px; text-align: center;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
         #px-chest-tooltip .px-chest-tip-more,
         #px-chest-tooltip .px-chest-tip-hint { color: #444; font-size: 11px; }
         .px-chest-marker {
-          position: absolute; width: 36px; height: 36px; margin-left: -18px; margin-top: -18px;
-          border: 3px solid #C6F432; border-radius: 50%;
-          box-shadow: 0 0 0 3px rgba(98,42,255,0.85), 0 0 16px rgba(198,244,50,0.9);
-          animation: px-chest-pulse 1s ease-out infinite;
+          position: absolute;
+          width: var(--px-chest-mark, 56px); height: var(--px-chest-mark, 56px);
+          margin-left: calc(var(--px-chest-mark, 56px) / -2);
+          margin-top: calc(var(--px-chest-mark, 56px) / -2);
+          border: 5px solid #fff34a; border-radius: 50%;
+          box-shadow: 0 0 0 4px #ff3df0, 0 0 18px 6px rgba(255, 243, 74, 0.95), 0 0 28px 10px rgba(255, 61, 240, 0.75);
+          animation: px-chest-pulse 1.1s ease-in-out infinite;
+          pointer-events: none;
+        }
+        .px-chest-marker::before {
+          content: '';
+          position: absolute; left: 50%; top: -16px;
+          width: 0; height: 0; margin-left: -8px;
+          border-left: 8px solid transparent; border-right: 8px solid transparent;
+          border-top: 14px solid #fff34a;
+          filter: drop-shadow(0 0 4px #ff3df0);
         }
         @keyframes px-chest-pulse {
-          0%   { transform: scale(0.85); opacity: 1; }
-          70%  { transform: scale(1.25); opacity: 0.55; }
-          100% { transform: scale(0.85); opacity: 1; }
+          0%   { transform: scale(0.94); opacity: 1; }
+          50%  { transform: scale(1.08); opacity: 0.82; }
+          100% { transform: scale(0.94); opacity: 1; }
         }
         #px-storage-modal .px-st-icon {
           width: 34px !important; height: 34px !important;
@@ -3585,6 +3603,10 @@
         if (!screen || !screen.onScreen) return;
         const marker = document.createElement('div');
         marker.className = 'px-chest-marker';
+        const mark = api && typeof api.chestMarkerSize === 'function'
+          ? api.chestMarkerSize(cam, canvasRect)
+          : 56;
+        marker.style.setProperty('--px-chest-mark', mark + 'px');
         marker.style.left = Math.round(screen.x) + 'px';
         marker.style.top = Math.round(screen.y) + 'px';
         marker.title = hit.name;
@@ -3610,45 +3632,55 @@
       return String(itemId || '').replace(/^itm_/, '').replace(/_/g, ' ');
     }
 
+    function shortChestItemName(name) {
+      const api = _storageApi();
+      if (api && typeof api.shortItemName === 'function') return api.shortItemName(name);
+      const text = String(name || '').trim();
+      if (!text) return 'item';
+      const first = text.split(/\s+/)[0];
+      return first.length > 8 ? first.slice(0, 8) : first;
+    }
+
     function renderChestTooltipItems(tip, preview) {
       const items = Array.isArray(preview.items) ? preview.items : [];
       if (!items.length) return;
-      const row = document.createElement('div');
-      row.className = 'px-chest-tip-items';
+      const grid = document.createElement('div');
+      grid.className = 'px-chest-tip-grid';
       items.forEach((it) => {
         const cell = document.createElement('div');
-        cell.className = 'px-chest-tip-item';
+        cell.className = 'px-chest-tip-slot';
         const qty = document.createElement('span');
         qty.className = 'px-chest-tip-qty';
-        qty.textContent = '×' + it.qty;
+        qty.textContent = String(it.qty);
         const name = (it.name && String(it.name).trim()) || chestItemName(it.itemId) || 'item';
+        const shortName = shortChestItemName(name);
         const info = _storageMeta && it.itemId ? _storageMeta[it.itemId] : null;
         const imageUrl = info && typeof info.imageUrl === 'string' ? info.imageUrl : '';
+        const addFallback = () => {
+          const fallback = document.createElement('span');
+          fallback.className = 'px-chest-tip-name';
+          fallback.textContent = shortName;
+          fallback.title = name;
+          cell.insertBefore(fallback, qty);
+        };
         if (imageUrl) {
           const img = document.createElement('img');
           img.className = 'px-chest-tip-icon';
           img.src = imageUrl;
-          img.alt = name;
+          img.alt = '';
           img.title = name;
           img.addEventListener('error', () => {
-            const fallback = document.createElement('span');
-            fallback.className = 'px-chest-tip-name';
-            fallback.textContent = name;
-            fallback.title = name;
-            if (img.parentNode) img.replaceWith(fallback);
+            if (img.parentNode) img.remove();
+            if (!cell.querySelector('.px-chest-tip-name')) addFallback();
           });
           cell.appendChild(img);
         } else {
-          const fallback = document.createElement('span');
-          fallback.className = 'px-chest-tip-name';
-          fallback.textContent = name;
-          fallback.title = name;
-          cell.appendChild(fallback);
+          addFallback();
         }
         cell.appendChild(qty);
-        row.appendChild(cell);
+        grid.appendChild(cell);
       });
-      tip.appendChild(row);
+      tip.appendChild(grid);
     }
 
     function pointerOverCompanionUi(target) {
@@ -3711,7 +3743,7 @@
         if (preview.items && preview.items.length) {
           try {
             renderChestTooltipItems(tip, preview);
-            renderedItems = tip.querySelectorAll('.px-chest-tip-item').length > 0;
+            renderedItems = tip.querySelectorAll('.px-chest-tip-slot').length > 0;
           } catch (err) {
             console.warn(TAG, 'chest icon preview failed, using item names', err);
             renderedItems = false;

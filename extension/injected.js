@@ -2536,6 +2536,62 @@
       }
     }
 
+    function _libraryEntity(typeId) {
+      try {
+        return (typeId && globalThis.gameLibrary && globalThis.gameLibrary.entities)
+          ? (globalThis.gameLibrary.entities[typeId] || null)
+          : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // Storage is the game's entity type "storage", or a live storage component
+    // with slots. Trash uses the same component but is transient, so it is skipped.
+    // Entity names such as "chest" are not required.
+    function _isStorageContainer(ent) {
+      if (!ent || typeof ent !== 'object') return false;
+      const typeId = ent.entity || ent.entityType || null;
+      const lib = _libraryEntity(typeId);
+      const storage = ent.storage || (lib && lib.storage) || null;
+      if (storage && storage.transient) return false;
+      if (lib && lib.type === 'storage') return true;
+      if (!storage || typeof storage !== 'object') return false;
+      if (storage.slots) return true;
+      if (typeof storage.slotCount === 'number' && storage.slotCount > 0) return true;
+      if (typeof storage.size === 'number' && storage.size > 0) return true;
+      return false;
+    }
+
+    function _forEachEntity(collection, cb) {
+      if (!collection) return;
+      if (typeof collection.forEach === 'function') {
+        collection.forEach(cb);
+        return;
+      }
+      if (collection.$items && typeof collection.$items.forEach === 'function') {
+        collection.$items.forEach(cb);
+      }
+    }
+
+    function _readStorageItems(storage) {
+      const items = [];
+      const slots = storage && storage.slots;
+      if (!slots) return items;
+      const slotForEach = typeof slots.forEach === 'function'
+        ? (cb) => slots.forEach(cb)
+        : (slots.$items ? (cb) => slots.$items.forEach(cb) : null);
+      if (!slotForEach) return items;
+      slotForEach((slot) => {
+        const itemId = slot?.item?.id ?? slot?.item ?? slot?.itemId ?? null;
+        if (itemId == null) return;
+        const qty = typeof slot?.quantity === 'number' ? slot.quantity
+          : (typeof slot?.qty === 'number' ? slot.qty : 0);
+        items.push({ itemId: String(itemId), qty });
+      });
+      return items;
+    }
+
     function _lookupEntity(collection, mid) {
       if (!collection || mid == null) return null;
       const key = String(mid);
@@ -4017,23 +4073,8 @@
         if (!doForEach) return;
 
         doForEach((playerEntity, mid) => {
-          if (!playerEntity?.storage) return;
-          if (playerEntity.storage.transient) return; // skip trash bins
-          const slots = playerEntity.storage.slots;
-          if (!slots) return;
-
-          const items = [];
-          const slotForEach = typeof slots.forEach === 'function'
-            ? (cb) => slots.forEach(cb)
-            : (slots.$items ? (cb) => slots.$items.forEach(cb) : null);
-          if (!slotForEach) return;
-
-          slotForEach((slot) => {
-            const itemId = slot?.item?.id ?? slot?.item ?? slot?.itemId ?? null;
-            if (itemId == null) return;
-            const qty = typeof slot?.quantity === 'number' ? slot.quantity : 0;
-            items.push({ itemId: String(itemId), qty });
-          });
+          if (!_isStorageContainer(playerEntity)) return;
+          const items = _readStorageItems(playerEntity.storage);
 
           const midStr = String(mid);
           const mapEnt = mapEntities
@@ -4041,19 +4082,45 @@
             : null;
 
           const entityType  = playerEntity.entity ?? mapEnt?.entity ?? null;
-          const storageName = playerEntity.storage.name ?? mapEnt?.storage?.name ?? null;
+          const storageName = playerEntity.storage?.name ?? mapEnt?.storage?.name ?? null;
           const existing    = _chestCache[midStr];
           // playerEntity.mapId is Colyseus-typed — prefer it as authoritative landId
           const entityMapId = playerEntity.mapId ? String(playerEntity.mapId) : null;
+          const lib = _libraryEntity(entityType);
 
           newEntries[midStr] = {
             items,
-            size:        playerEntity.storage.size ?? items.length,
+            size:        playerEntity.storage?.size ?? playerEntity.storage?.slotCount ?? lib?.storage?.slotCount ?? items.length,
             capturedAt:  Date.now(),
             source:      'selfPlayer',
             entityType:  entityType  ? String(entityType)  : null,
             storageName: storageName ? String(storageName) : null,
             landId:      entityMapId ?? (mapEnt ? mapId : null) ?? existing?.landId ?? null,
+          };
+          _attachChestWorldPos(midStr, newEntries[midStr]);
+          if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
+            newEntries[midStr].x = existing.x;
+            newEntries[midStr].y = existing.y;
+          }
+        });
+
+        // Map entities include special storage whose names do not say "chest".
+        // Cache them even when slots have not synced yet, so hover can still find them.
+        _forEachEntity(mapEntities, (mapEnt, mid) => {
+          const midStr = String(mid);
+          if (newEntries[midStr] || !_isStorageContainer(mapEnt)) return;
+          const items = _readStorageItems(mapEnt.storage);
+          const entityType = mapEnt.entity ?? mapEnt.entityType ?? null;
+          const lib = _libraryEntity(entityType);
+          const existing = _chestCache[midStr];
+          newEntries[midStr] = {
+            items: items.length ? items : (existing?.items || []),
+            size: mapEnt.storage?.size ?? mapEnt.storage?.slotCount ?? lib?.storage?.slotCount ?? items.length,
+            capturedAt: Date.now(),
+            source: items.length ? 'mapEntity' : (existing?.source || 'mapEntity'),
+            entityType: entityType ? String(entityType) : null,
+            storageName: mapEnt.storage?.name ? String(mapEnt.storage.name) : (existing?.storageName || null),
+            landId: mapEnt.mapId ? String(mapEnt.mapId) : (mapId != null ? String(mapId) : (existing?.landId ?? null)),
           };
           _attachChestWorldPos(midStr, newEntries[midStr]);
           if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {

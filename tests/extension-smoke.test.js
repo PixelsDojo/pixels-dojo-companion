@@ -233,6 +233,9 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(contentJs.includes('pointer-events: none'), 'chest tooltip and highlight layer must not block chest clicks');
   assert.ok(contentJs.includes('chestUnderPointer'), 'hover preview should hit-test chests');
   assert.ok(contentJs.includes('px-chest-tip-icon'), 'chest hover preview should show item icons');
+  assert.ok(contentJs.includes('px-chest-tip-grid'), 'chest hover preview should be a 6-slot inventory grid');
+  assert.ok(contentJs.includes('repeat(6, 40px)'), 'chest hover grid should be 6 slots wide');
+  assert.ok(injectedJs.includes('_isStorageContainer'), 'storage scan should use the game storage type, not chest names');
   assert.ok(contentJs.includes('_chestTipKey'), 'chest hover preview should not rebuild icons on every mouse move');
   assert.ok(contentJs.includes('setStorageHoverItem'), 'storage item hover should highlight matching chests');
   assert.ok(contentJs.includes('activeHighlightItemId'), 'hover highlight should restore a pinned lookup');

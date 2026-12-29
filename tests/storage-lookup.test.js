@@ -227,6 +227,66 @@ test('hover highlight overrides a pinned lookup and restores it on leave', () =>
   assert.strictEqual(storage.activeHighlightItemId(null, null), null);
 });
 
+test('storage containers are identified by type or slots, not by a chest name', () => {
+  assert.strictEqual(storage.isStorageContainer(
+    { entity: 'ent_neonchest', storage: { slots: {}, slotCount: 24 } },
+    { type: 'storage', storage: { slotCount: 24, transient: false } }
+  ), true);
+  assert.strictEqual(storage.isStorageContainer(
+    { entity: 'ent_xmasStorage_24' },
+    { type: 'storage', storage: { slotCount: 36, transient: false } }
+  ), true);
+  assert.strictEqual(storage.isStorageContainer(
+    { entity: 'ent_trash', storage: { slots: {}, transient: true } },
+    { type: 'storage', storage: { slotCount: 6, transient: true } }
+  ), false);
+  assert.strictEqual(storage.isStorageContainer(
+    { entity: 'ent_windmill' },
+    { type: 'generic' }
+  ), false);
+});
+
+test('a non-standard storage chest still previews and highlights from live slot data', () => {
+  const chest = {
+    entityType: 'ent_neonchest',
+    landId: 'shareInterior',
+    x: 1880,
+    y: 1340,
+    coordSpace: 'px',
+    capturedAt: 1,
+    source: 'mapEntity',
+    items: [
+      { item: { id: 'itm_popberryFruit' }, quantity: 151 },
+      { item: { id: 'itm_stick' }, quantity: 4 },
+    ],
+  };
+  const preview = storage.formatChestPreview(chest, {
+    mid: 'neon-1',
+    nameOf: (id) => id === 'itm_popberryFruit' ? 'Popberry' : 'Stick',
+  });
+  assert.strictEqual(preview.title, 'ent_neonchest');
+  assert.strictEqual(preview.items.length, 2);
+  assert.strictEqual(preview.items[0].qty, 151);
+  assert.strictEqual(storage.itemQtyInChest(chest, 'itm_popberryFruit'), 151);
+  const hits = storage.findChestsWithItem({ 'neon-1': chest }, 'itm_popberryFruit', 'shareInterior');
+  assert.strictEqual(hits.length, 1);
+  const many = [];
+  for (let i = 0; i < 12; i++) many.push({ itemId: 'itm_stick', qty: i + 1 });
+  const wide = storage.formatChestPreview({ items: many, capturedAt: 1, source: 'selfPlayer' }, { mid: 'big' });
+  assert.strictEqual(wide.items.length, 12);
+  assert.strictEqual(wide.more, 0);
+  assert.strictEqual(storage.shortItemName('Giant Gummy Chest'), 'Giant');
+});
+
+test('chest highlight marker stays readable as camera zoom changes', () => {
+  const canvas = { width: 1336, height: 585 };
+  const zoomedOut = storage.chestMarkerSize({ worldWidth: 1336 }, canvas);
+  const zoomedIn = storage.chestMarkerSize({ worldWidth: 668 }, canvas);
+  assert.ok(zoomedIn > zoomedOut);
+  assert.ok(zoomedOut >= 46);
+  assert.ok(zoomedIn <= 88);
+});
+
 test('chest tooltip clamps inside the viewport above the chest', () => {
   const box = storage.chestTooltipRect({ x: 20, y: 30 }, { width: 160, height: 72 }, { width: 1366, height: 768 });
   assert.ok(box.left >= 8);
