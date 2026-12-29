@@ -82,7 +82,6 @@ Every backend call is HTTPS and includes `?v=<extension version>` so the server 
 | When | Endpoint | What is sent |
 |---|---|---|
 | Player asks a question | `POST /ask` | The question text; current persona (`pixin`, `goat`, or `cat`); verbosity mode flag (`quiet`, `normal`, or `chatty`); live player context (player id, display name, energy, skills, inventory, coins, taskboard, Stacked offers, market prices already fetched, storage chest snapshots, pet flags, faction/guild/VIP flags, map position used by the panel); optional wallet address if the game exposes one; optional profile answers |
-| Land snapshot changes | `POST /api/land-report` | Land id, observed time, permissions, industry state, soil tiers |
 | Chest opened / updated | `POST /api/player-storage/chest` | Player id, chest id, item list, size, storage name, land id |
 | Chest removed | `DELETE /api/player-storage/chest` | Player id and chest id |
 | Panel cache restore | `GET /api/player-storage?playerId=` | Player id |
@@ -99,7 +98,7 @@ The extension also calls Pixels' own public game endpoints (`pixels-server.pixel
 **`chrome.storage.local`** (root key `pixelsCompanion`):
 - companion persona, intro flags
 - verbosity preference (`quiet` / `normal` / `chatty`); this stays on device. Companion requests send only the mode flag.
-- notes, recipes, hearth-hall state, land snapshots
+- notes, recipes, hearth-hall state
 - per-player profile, profile draft, goals-related UI state, XP baselines
 - taskboard / Stacked panel caches, activity timers, plot seeds, chest caches
 
@@ -133,7 +132,7 @@ The Pixels Dojo Companion Chrome extension runs only on Pixels Online (pixels.xy
 What the extension sends to https://www.pixelsdojo.xyz/api/companion:
 - Questions the player types, the chosen companion (Pixin, Royagi, or Nyanko), the verbosity mode flag (`quiet`, `normal`, or `chatty`), and current game context such as player id, display name, energy, skills, inventory, taskboard orders, Stacked offers, and storage contents
 - Wallet address only if the game itself exposes it; we never request a seed phrase or private key
-- Land industry snapshots, chest contents, profile answers, goals, timers, shopping-list items, and preference flags
+- Chest contents, profile answers, goals, timers, shopping-list items, and preference flags
 - Aggregated marketplace listing prices (listing id, price, quantity, purchased quantity, created time). Seller owner id and username are not sent
 
 What stays on the player's device:

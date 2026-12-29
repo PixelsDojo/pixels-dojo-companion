@@ -183,7 +183,6 @@
   //                          createdAt, checkpoints: [{date, balance}]}>
   //   timers:        Array<{id, label, fireAt, dismissed}>
   //   hearthhall:    {cycleIndex, cyclesPerBatch, lastCycleDate, shardsAccumulated}
-  //   landSnapshots: { [landId]: {landId, observedAt, permissions, industries} }
   // ---------------------------------------------------------------------------
 
   function makeId() {
@@ -235,34 +234,6 @@
     return storageSetKey('hearthhall', { ...HEARTHHALL_DEFAULT, ...data });
   }
 
-  // ---- landSnapshots --------------------------------------------------------
-  // Stores the latest snapshot for each land keyed by landId.
-  // observedAt (ms epoch) is already in the snapshot — no separate lastSeen.
-  function setLandSnapshot(snapshot) {
-    if (!snapshot?.landId) return Promise.resolve();
-    return storageUpdateKey('landSnapshots', snaps => ({
-      ...snaps,
-      [snapshot.landId]: snapshot,
-    }), {});
-  }
-
-  // Fire-and-forget POST to the Railway backend.
-  // Errors are logged but never propagate — a network hiccup must not affect
-  // the local storage write.
-  function reportToBackend(snapshot) {
-    if (!BACKEND_URL || !snapshot?.landId) return;
-    console.log(TAG, '[land-report] sending', snapshot.landId, 'soilTiers=' + JSON.stringify(snapshot.soilTiers || {}));
-    fetch(backendUrl(`/api/land-report`), {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(snapshot),
-    }).then(r => {
-      console.log(TAG, '[land-report] server', r.status);
-    }).catch(err => {
-      console.warn(TAG, 'land-report: fetch failed', err);
-    });
-  }
-
   // ---- recipes --------------------------------------------------------------
   // Object keyed by itemName — each view of a crafting panel upserts the entry
   // for that item and updates lastSeen.  The catalog accumulates across sessions
@@ -303,10 +274,6 @@
         case 'goal':         await addGoal(data);          break;
         case 'timer':        await addTimer(data);         break;
         case 'hearthhall':   await setHearthhall(data);    break;
-        case 'landSnapshot':
-          await setLandSnapshot(data);
-          reportToBackend(data); // fire-and-forget — does not block storage write
-          break;
         case 'recipe':       await setRecipe(data);        break;
         // playerContext — in-memory only; companion UI reads companion.latestPlayerContext
         case 'playerContext':

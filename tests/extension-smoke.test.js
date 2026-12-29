@@ -129,9 +129,25 @@ test('companion requests include verbosity and stay backward compatible', () => 
   assert.ok(contentJs.includes("const BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion'"));
 });
 
-test('extension version is 0.3.5 in manifest and injected.js', () => {
-  assert.strictEqual(manifest.version, '0.3.5');
-  assert.ok(injectedJs.includes("const _EXT_VERSION = '0.3.5'"));
+test('extension version is 0.3.6 in manifest and injected.js', () => {
+  assert.strictEqual(manifest.version, '0.3.6');
+  assert.ok(injectedJs.includes("const _EXT_VERSION = '0.3.6'"));
+});
+
+test('land finder uploads and land snapshot storage are removed', () => {
+  for (const [label, src] of [['content.js', contentJs], ['injected.js', injectedJs]]) {
+    assert.ok(!src.includes('land-report'), label + ' still mentions land-report');
+    assert.ok(!src.includes('landSnapshot'), label + ' still mentions landSnapshot');
+    assert.ok(!src.includes('/api/land-report'), label + ' still posts land reports');
+  }
+  assert.ok(!contentJs.includes('landSnapshots'), 'content.js should not store landSnapshots');
+  assert.ok(!injectedJs.includes('shapeLandSnapshot'), 'injected.js should not shape land snapshots');
+  assert.ok(!injectedJs.includes('readIndustryState'), 'injected.js should not scan land industries for reports');
+  assert.ok(!injectedJs.includes('readSoilState'), 'injected.js should not scan soil for land reports');
+  assert.ok(!injectedJs.includes('readMapPermissions'), 'injected.js should not read map permissions for land reports');
+  assert.ok(injectedJs.includes('_readStaticsProp'), 'crop timer statics reader should stay');
+  assert.ok(injectedJs.includes('_scanStaticsCraftTimers'), 'crop timer scan should stay');
+  assert.ok(contentJs.includes('findChestsWithItem'), 'chest finder should stay');
 });
 
 test('coexist and marketplace helper scripts are packaged', () => {

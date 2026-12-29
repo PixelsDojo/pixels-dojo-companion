@@ -1,11 +1,15 @@
 # Pixels Dojo Companion
 
-**v0.3.5** — An AI companion for [Pixels Online](https://pixels.xyz) — instant answers, strategy advice, and live context-aware help, right inside the game.
+**v0.3.6** — An AI companion for [Pixels Online](https://pixels.xyz) — instant answers, strategy advice, and live context-aware help, right inside the game.
 
 > **Work in progress — feedback very welcome!**
 > Share thoughts, bugs, or suggestions: [Feedback form](https://docs.google.com/forms/d/e/1FAIpQLScuYiSpElgN98WqsbMMjqa6IkfyNoN3zE3KyJ96RSxrKi0nHw/viewform)
 
 ---
+
+## What's new in v0.3.6
+
+- **Land finder removed** — Pixels now has a built-in Industry Search panel. The companion no longer uploads land snapshots while you play.
 
 ## What's new in v0.3.5
 
@@ -72,7 +76,6 @@ The assistant comes in three personas:
 - **Ask anything** — "where can I mine tier 3 on water land?", "what should I craft to level Stoneshaping?", "do I have items for my taskboard?"
 - **Live context** — reads your energy, skills, inventory, taskboard orders, and Stacked App offers so answers are specific to *you right now*
 - **Goals tracker** — "add reach Stoneshaping 45 to my goals"; tracks XP progress toward your targets
-- **Ready-land finder** — searches public lands with available industries (mine, farm, cook, etc.) and live-checks spot availability
 - **Taskboard helper** — shows what you can deliver, what's missing, and which order has best net Coin value
 - **Stacked App** — lists your current Pixel-earning offers at a glance
 - **Shopping list** — "add 50 wood to my shopping list", computed from crafting recipes
