@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.3.5 — 26 December 2026
+
+### What's new
+
+**Works alongside PGA, Voxels, and Enomis Money**
+v0.3.4 captured `window.fetch` and XHR methods once at startup. If PGA, Voxels, or the Enomis Money tracker wrapped those APIs afterwards — or wrapped them first and later replaced the chain — the companion could miss game traffic and show level 0 with empty storage. Hooks now chain whatever wrapper is already installed, re-wrap if another extension replaces `fetch` or XHR later, leave `WebSocket` and `MessageEvent.prototype.data` untouched, and find the gameplay scene even when another extension inserts extra Phaser scenes.
+
+**Smaller chat panel**
+The companion chat box is narrower and shorter, with tighter padding, so it stays off the Pixels HUD. Pixin / Royagi / Nyanko, Quiet / Normal / Chatty, and Stop / Send stay on the panel.
+
+**Taskboard copy and Marketplace filter**
+Open the Taskboard once and the companion keeps a compact copy of your orders. In the Marketplace, click an item to filter the buy search and fill the quantity you still need. If the Marketplace is closed, the name and quantity are copied and a short hint asks you to open it.
+
+**Storage docks to the chat panel**
+The Storage window opens beside or over the companion chat instead of the middle of the game, and stays below the HUD.
+
+**Find an item in your chests**
+Click an item in Storage to list every chest that holds it, with chest name, land, and quantity. Matching chests on your current land get a pulsing on-screen marker so you can walk straight to them. Click the item again, or Clear highlight, to turn it off.
+
+**Companion matches your avatar size**
+Pixin, Royagi, and Nyanko now scale with the live camera zoom and canvas size so they stand at about the same height as your Pixels avatar. He stays side-pinned to the right of the player, not on top of the avatar. The chat panel is a slim 296 px strip tucked to the side edge.
+
+**Laptop Storage and Tasks stay on the chat**
+On laptop and medium screens, Storage and Tasks overlay the chat panel. Side-by-side Storage is only used on wide desktops (1500 px and up) when there is room on the right margin.
+
+**Clearer companion type**
+Header tabs, chat, Storage, and Tasks share one type scale: 11 px meta, 12 px buttons, 13 px body, 14 px titles, with 28 px tap targets.
+
+**Menu pop-out while chatting**
+The chat header now shows only the companion name, a Menu button, and close. Hover or click Menu to open persona, talkativeness, Storage, Tasks, Diary, Premium, and Dismiss.
+
+**Laptop chat stays fully on screen**
+The slim panel, input, and Send button stay inside a 12 px right inset. The yellow Torii button hides while chat is open. The Pixin name uses the same pill as Menu and close. Message text uses a compact sans-serif so it fits the 296 px bubble.
+
+---
 ## v0.3.4 — 24 December 2026
 
 Prepared for Chrome Web Store upload.

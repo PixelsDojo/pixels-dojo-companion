@@ -1,9 +1,17 @@
 # Pixels Dojo Companion
 
-**v0.3.2** — An AI companion for [Pixels Online](https://pixels.xyz) — instant answers, strategy advice, and live context-aware help, right inside the game.
+**v0.3.5** — An AI companion for [Pixels Online](https://pixels.xyz) — instant answers, strategy advice, and live context-aware help, right inside the game.
 
 > **Work in progress — feedback very welcome!**
 > Share thoughts, bugs, or suggestions: [Feedback form](https://docs.google.com/forms/d/e/1FAIpQLScuYiSpElgN98WqsbMMjqa6IkfyNoN3zE3KyJ96RSxrKi0nHw/viewform)
+
+---
+
+## What's new in v0.3.5
+
+- **Works alongside PGA, Voxels, and Enomis Money** — fetch and XHR hooks chain other extensions and re-wrap if those extensions replace the APIs later. WebSocket and `MessageEvent` stay untouched.
+- **Smaller chat panel** — the companion chat box is compact enough to stay off the Pixels HUD.
+- **Taskboard copy + Marketplace filter** — click a copied Taskboard item to filter the Marketplace and fill the buy quantity.
 
 ---
 

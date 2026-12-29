@@ -19,12 +19,31 @@
   const console = Object.assign(Object.create(window.console), {
     log: function () {
       let on = false;
-      try { on = window.PX_COMPANION_DEBUG === true || window.localStorage.getItem('pxCompanionDebug') === '1'; } catch (_) {}
+      try {
+        on = window.PX_COMPANION_DEBUG === true
+          || window.localStorage.getItem('pxCompanionDebug') === '1'
+          || window.localStorage.getItem('pdcDebug') === '1';
+      } catch (_) {}
       if (on) window.console.log.apply(window.console, arguments);
     },
   });
 
   const TAG = '[Pixels Companion]';
+  const PDC_COMMIT = '__PDC_COMMIT__';
+  const _pdcErrors = [];
+  let _pdcCollectLiveStorage = function () { return []; };
+  let _pdcCurrentMapId = function () { return null; };
+
+  function pdcRememberError(where, err, context) {
+    _pdcErrors.push({
+      at: new Date().toISOString(),
+      where,
+      message: err && err.message ? err.message : String(err),
+      stack: err && err.stack ? String(err.stack) : '',
+      context: context || null,
+    });
+    if (_pdcErrors.length > 20) _pdcErrors.shift();
+  }
 
   // ---------------------------------------------------------------------------
   // Auth token capture — installed before startPolling() so the first
@@ -41,7 +60,18 @@
   let _capturedSessionToken = null; // first non-JWT session token — for pixels-server calls
   let _capturedJwt          = null; // first JWT-shaped token (starts with "eyJ") — for Stacked
   const _seenAuthTokens     = new Map(); // token_prefix → url (diagnostic only)
-  const _origFetch = window.fetch;
+  // Bypass fetch skips only OUR wrapper so price calls do not recurse, while
+  // still chaining whatever another extension (or the browser) installed.
+  let _origFetch = (window.PxCompanionCoexist && window.PxCompanionCoexist.getBypassFetch)
+    ? window.PxCompanionCoexist.getBypassFetch(window)
+    : window.fetch.bind(window);
+  function _syncBypassFetch() {
+    try {
+      if (window.PxCompanionCoexist && typeof window.PxCompanionCoexist.getBypassFetch === 'function') {
+        _origFetch = window.PxCompanionCoexist.getBypassFetch(window);
+      }
+    } catch (_) {}
+  }
   // Tracks which poller error keys have already been logged (once-per-key pattern).
   const _pollErrorLogged = new Set();
 
@@ -50,7 +80,7 @@
   const _BACKEND_URL = 'https://www.pixelsdojo.xyz/api/companion';
   // Extension version, sent as ?v= on every backend call so the server logs show
   // which versions are still in use. Must match manifest.json "version".
-  const _EXT_VERSION = '0.3.4';
+  const _EXT_VERSION = '0.3.5';
   function _backend(path) {
     return _BACKEND_URL + path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + _EXT_VERSION;
   }
@@ -112,48 +142,64 @@
   }
 
   (function installAuthInterceptors() {
-    // fetch wrapper — captures Authorization header from any game REST call
-    window.fetch = function(resource, options) {
-      const _urlStr = typeof resource === 'string' ? resource
-                    : (resource instanceof Request ? resource.url : String(resource));
-      try { _noteLibraryUrl(_urlStr); } catch (_) {}
-      try {
-        const h = options?.headers;
-        if (h) {
-          const auth =
-            (h instanceof Headers
-              ? (h.get('Authorization') ?? h.get('authorization'))
-              : (h['Authorization'] ?? h['authorization'])) ?? null;
-          _recordAuthToken(auth, resource);
+    // Chain whatever fetch/XHR wrappers PGA, Voxels, Enomis, or the page
+    // already installed, and re-wrap if another extension replaces them later.
+    // WebSocket and MessageEvent.prototype.data are left untouched.
+    const coexist = window.PxCompanionCoexist;
+    const callbacks = {
+      onUrl: function (url) { try { _noteLibraryUrl(url); } catch (_) {} },
+      onAuth: function (auth, url) { try { _recordAuthToken(auth, url); } catch (_) {} },
+      onError: function (key, e) {
+        if (!_pollErrorLogged.has(key)) {
+          _pollErrorLogged.add(key);
+          console.error(TAG, '[auth] ' + key + ' error (logged once):', e);
         }
-      } catch (e) {
-        if (!_pollErrorLogged.has('fetch-wrapper')) {
-          _pollErrorLogged.add('fetch-wrapper');
-          console.error(TAG, '[auth] fetch wrapper error (logged once):', e);
+      },
+    };
+    if (coexist && typeof coexist.installNetworkHooks === 'function') {
+      coexist.installNetworkHooks(window, callbacks);
+      _syncBypassFetch();
+      coexist.startHookWatch(window, callbacks, 1000);
+      setInterval(_syncBypassFetch, 1000);
+    } else {
+      // Fallback if coexist-hooks.js failed to load: still chain current fetch/XHR.
+      const prevFetch = window.fetch;
+      window.fetch = function (resource, options) {
+        const _urlStr = typeof resource === 'string' ? resource
+                      : (resource instanceof Request ? resource.url : String(resource));
+        try { _noteLibraryUrl(_urlStr); } catch (_) {}
+        try {
+          const h = options?.headers;
+          if (h) {
+            const auth =
+              (h instanceof Headers
+                ? (h.get('Authorization') ?? h.get('authorization'))
+                : (h['Authorization'] ?? h['authorization'])) ?? null;
+            _recordAuthToken(auth, resource);
+          }
+        } catch (e) {
+          callbacks.onError('fetch-wrapper', e);
         }
-      }
-
-      return _origFetch.apply(this, arguments);
-    };
-
-    // XHR fallback — covers legacy or third-party game code not using fetch.
-    // XMLHttpRequest carries no URL at setRequestHeader time, so we read
-    // this._companionUrl written by our open() shim below.
-    const _origOpen      = XMLHttpRequest.prototype.open;
-    const _origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
-
-    XMLHttpRequest.prototype.open = function(method, url) {
-      this._companionUrl = url;
-      try { _noteLibraryUrl(url); } catch (_) {}
-      return _origOpen.apply(this, arguments);
-    };
-
-    XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
-      if (name.toLowerCase() === 'authorization') {
-        _recordAuthToken(value, this._companionUrl ?? '(XHR unknown url)');
-      }
-      return _origSetHeader.apply(this, arguments);
-    };
+        return prevFetch.apply(this, arguments);
+      };
+      const _origOpen      = XMLHttpRequest.prototype.open;
+      const _origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+      const _origSend      = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this._companionUrl = url;
+        try { _noteLibraryUrl(url); } catch (_) {}
+        return _origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+        if (name.toLowerCase() === 'authorization') {
+          _recordAuthToken(value, this._companionUrl ?? '(XHR unknown url)');
+        }
+        return _origSetHeader.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function () {
+        return _origSend.apply(this, arguments);
+      };
+    }
   })();
 
   /** Returns the first captured token (any shape) — used for pixels-server calls. */
@@ -847,9 +893,9 @@
   // then diffs 500 ms later when the server has had time to push its response.
   // args[0] is the Colyseus action name string — included in the log for context.
   function wrapRoomSend(room, getScene, onStorageOpen) {
-    const _originalSend = room.send.bind(room);
+      const _originalSend = room.send.bind(room);
 
-    room.send = function (...args) {
+    const _companionSend = function (...args) {
       // Detect storage-open actions to track which chest mid is being opened.
       const _act = typeof args[0] === 'string' ? args[0] : '';
       if (/storage|chest|container/i.test(_act) && onStorageOpen) {
@@ -864,9 +910,9 @@
       const before = selfPlayer ? takeSnapshot(selfPlayer) : null;
 
       // Call through unchanged — no alteration of args or timing.
-      _originalSend(...args);
+      const _sendResult = _originalSend(...args);
 
-      if (!before) return;
+      if (!before) return _sendResult;
 
       setTimeout(() => {
         try {
@@ -878,7 +924,13 @@
           console.log(`${TAG} action detected (${actionLabel}):`, changes.join(', '));
         } catch (_) {}
       }, 500);
+
+      return _sendResult;
     };
+    try { _companionSend.__pxCompanionHook = true; } catch (_) {}
+    try { _companionSend.__pxCompanionRoomSend = true; } catch (_) {}
+    try { _companionSend.__pxCompanionPrev = _originalSend; } catch (_) {}
+    room.send = _companionSend;
   }
 
   // ---------------------------------------------------------------------------
@@ -911,7 +963,11 @@
     });
     _hookedConstructors.add(prevGame);
     _hookedConstructors.add(proxy);
-    Phaser.Game = proxy;
+    try {
+      Phaser.Game = proxy;
+    } catch (e) {
+      console.log(TAG, '[init] could not assign Phaser.Game proxy:', e);
+    }
   }
 
   function tryAttachExisting(Phaser) {
@@ -951,6 +1007,16 @@
       _ourPhaserSetterFn = function pxCompanionPhaserSetter(value) {
         if (_prevPhaserSetter) {
           try { _prevPhaserSetter.call(window, value); } catch (_) {}
+          // Keep the previous extension's accessor if it reinstalled one.
+          let current = value;
+          try {
+            const after = Object.getOwnPropertyDescriptor(window, 'Phaser');
+            if (after && typeof after.get === 'function') current = after.get.call(window);
+            else if (after && 'value' in after) current = after.value;
+            else if (window.Phaser) current = window.Phaser;
+          } catch (_) {}
+          handlePhaserReady(current || value);
+          return;
         }
         try {
           Object.defineProperty(window, 'Phaser', {
@@ -1029,6 +1095,15 @@
       console.log(TAG, '[coexist] detected: PGA (window marker:', pgaWin, '/ dom:', pgaDom, ')');
     }
 
+    // Enomis Money / Pixels Economy Tracker — overlay ids are not public; look
+    // for common economy-tracker markers without touching their hooks.
+    const enomisWin = 'Enomis' in window || '__ENOMIS' in window || 'enomis' in window;
+    const enomisDom = !!document.querySelector('[id*="enomis"],[class*="enomis"],[id*="economy-tracker"],[class*="economy-tracker"]');
+    if (enomisWin || enomisDom) {
+      detected.push('Enomis');
+      console.log(TAG, '[coexist] detected: Enomis (window marker:', enomisWin, '/ dom:', enomisDom, ')');
+    }
+
     if (detected.length === 0) {
       console.log(TAG, '[coexist] no companion extensions detected — running standalone');
     } else {
@@ -1042,9 +1117,18 @@
   // ---------------------------------------------------------------------------
   function startPolling(game) {
     console.log(TAG, 'Polling started.');
+    _pdcCurrentMapId = function () {
+      try { return getScene()?.stateManager?.mapId ?? null; } catch (_) { return null; }
+    };
 
     function getScene() {
-      return game.scene.scenes[1];
+      try {
+        if (window.PxCompanionCoexist && typeof window.PxCompanionCoexist.findGameplayScene === 'function') {
+          const found = window.PxCompanionCoexist.findGameplayScene(game);
+          if (found) return found;
+        }
+      } catch (_) {}
+      return game?.scene?.scenes?.[1] ?? game?.scene?.scenes?.[0] ?? null;
     }
 
     // ---- Activity timers — declared at TOP before any handler ---------------
@@ -2200,7 +2284,9 @@
           if (d.stacked)   _stackedCache   = d.stacked;
           if (d.chestCaches && typeof d.chestCaches === 'object') {
             for (const [mid, entry] of Object.entries(d.chestCaches)) {
-              _chestCache[mid] = entry;
+              // A saved cache often has contents but no position. Keep the
+              // position the live scan already resolved for this chest.
+              _chestCache[mid] = _mergeResolvedChest(_chestCache[mid], entry);
             }
             if (Object.keys(d.chestCaches).length > 0) {
               ctx.storageChests = { ..._chestCache };
@@ -2277,6 +2363,7 @@
       walletAddress: null,
       playerX:       null, // world X coordinate — used to position floating sprite
       playerY:       null, // world Y coordinate
+      mapId:         null, // current land/map id, used to highlight chests on this map
       isMoving:      false, // true when player moved since last sample
       facing:        'right', // 'left' | 'right' — last known walk direction
       taskboard:     [],   // live snapshot of visible taskboard order cards
@@ -2386,7 +2473,7 @@
 
       // ── room.state.storage — top-level MapSchema (may be player inventory) ──
       if (state.storage && typeof state.storage.size === 'number') {
-        console.log(TAG, '[room][storage] room.state.storage: MapSchema size=' + state.storage.size);
+        console.log(TAG, '[room][storage] room.state.storage is the open chest container, not the farm chest list. size=' + state.storage.size);
         let entryCount = 0;
         const doForEach = typeof state.storage.forEach === 'function'
           ? (cb) => state.storage.forEach(cb)
@@ -2473,6 +2560,245 @@
       }
     }
 
+    function _libraryEntity(typeId) {
+      try {
+        return (typeId && globalThis.gameLibrary && globalThis.gameLibrary.entities)
+          ? (globalThis.gameLibrary.entities[typeId] || null)
+          : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // Storage is the game's entity type "storage", or a live storage component
+    // with slots. Trash uses the same component but is transient, so it is skipped.
+    // Entity names such as "chest" are not required.
+    function _isStorageContainer(ent) {
+      if (!ent || typeof ent !== 'object') return false;
+      const typeId = ent.entity || ent.entityType || null;
+      const lib = _libraryEntity(typeId);
+      // Map chests on a live farm often have no storage field at all.
+      // The library type is the reliable signal. Trash stays excluded.
+      const storage = ent.storage || (lib && lib.storage) || null;
+      if (storage && storage.transient) return false;
+      if (lib && lib.type === 'storage') return true;
+      if (!ent.storage && lib && lib.storage && lib.storage.transient) return false;
+      if (!storage || typeof storage !== 'object') return false;
+      if (storage.slots) return true;
+      if (typeof storage.slotCount === 'number' && storage.slotCount > 0) return true;
+      if (typeof storage.size === 'number' && storage.size > 0) return true;
+      return false;
+    }
+
+    function _forEachEntity(collection, cb) {
+      if (!collection) return;
+      if (typeof collection.forEach === 'function') {
+        collection.forEach(cb);
+        return;
+      }
+      if (collection.$items && typeof collection.$items.forEach === 'function') {
+        collection.$items.forEach(cb);
+      }
+    }
+
+    function _readStorageItems(storage) {
+      const items = [];
+      const slots = storage && storage.slots;
+      if (!slots) return items;
+      const slotForEach = typeof slots.forEach === 'function'
+        ? (cb) => slots.forEach(cb)
+        : (slots.$items ? (cb) => slots.$items.forEach(cb) : null);
+      if (!slotForEach) return items;
+      slotForEach((slot) => {
+        const itemId = slot?.item?.id ?? slot?.item ?? slot?.itemId ?? null;
+        if (itemId == null) return;
+        const qtyRaw = slot?.quantity ?? slot?.qty ?? 0;
+        const qty = Number(qtyRaw);
+        items.push({ itemId: String(itemId), qty: isFinite(qty) ? qty : 0 });
+      });
+      return items;
+    }
+
+    function _lookupEntity(collection, mid) {
+      if (!collection || mid == null) return null;
+      const key = String(mid);
+      try {
+        if (typeof collection.get === 'function') {
+          const direct = collection.get(key) ?? collection.get(mid) ?? collection.get(Number(mid));
+          if (direct) return direct;
+        }
+        if (collection[key]) return collection[key];
+        if (collection[mid]) return collection[mid];
+        let found = null;
+        _forEachEntity(collection, (ent, id) => {
+          if (!found && String(id) === key) found = ent;
+          if (!found && ent && String(ent.mid) === key) found = ent;
+        });
+        return found;
+      } catch (_) {}
+      return null;
+    }
+
+    function _posFromEntity(ent) {
+      if (!ent || typeof ent !== 'object') return null;
+      const pairs = [
+        [ent.x, ent.y],
+        [ent.worldX, ent.worldY],
+        [ent.position && ent.position.x, ent.position && ent.position.y],
+        [ent.container && ent.container.x, ent.container && ent.container.y],
+      ];
+      for (let i = 0; i < pairs.length; i++) {
+        const x = pairs[i][0];
+        const y = pairs[i][1];
+        if (typeof x === 'number' && typeof y === 'number' && isFinite(x) && isFinite(y)) return { x, y };
+      }
+      return null;
+    }
+
+    function _readEntityPos(ent, source) {
+      if (!ent) return null;
+      // Phaser scene nodes use pixel x/y. Colyseus map entities use tile position.
+      const pixelPairs = [
+        [ent.container && ent.container.x, ent.container && ent.container.y, 'scene'],
+        [ent.x, ent.y, source === 'scene' ? 'scene' : null],
+        [ent.worldX, ent.worldY, 'scene'],
+      ];
+      for (let i = 0; i < pixelPairs.length; i++) {
+        const x = pixelPairs[i][0];
+        const y = pixelPairs[i][1];
+        const space = pixelPairs[i][2];
+        if (space && typeof x === 'number' && typeof y === 'number' && isFinite(x) && isFinite(y)) {
+          return { x, y, source: source || 'scene', coordSpace: 'px' };
+        }
+      }
+      const tx = ent.position && ent.position.x;
+      const ty = ent.position && ent.position.y;
+      if (typeof tx === 'number' && typeof ty === 'number' && isFinite(tx) && isFinite(ty)) {
+        // Live farm room positions are already world pixels. Leave the space
+        // unset so hover compares the point with the camera instead of scaling.
+        return { x: tx, y: ty, source: source || 'position', coordSpace: null };
+      }
+      return null;
+    }
+
+    function _readChestWorldPos(mid, mapEntityId) {
+      const scene = getScene();
+      const room = scene?.stateManager?.room;
+      const ids = [];
+      if (mapEntityId) ids.push(String(mapEntityId));
+      if (mid != null && ids.indexOf(String(mid)) === -1) ids.push(String(mid));
+      for (let n = 0; n < ids.length; n++) {
+        const id = ids[n];
+        const scenePos = _readEntityPos(_lookupEntity(scene?.entities, id), 'scene');
+        if (scenePos) return scenePos;
+        const roomPos = _readEntityPos(_lookupEntity(room?.state?.entities, id), 'room');
+        if (roomPos) return roomPos;
+      }
+      const playerEnt = _lookupEntity(scene?.stateManager?.selfPlayer?.entities, mid);
+      return _readEntityPos(playerEnt, 'selfPlayer');
+    }
+
+    function _mergeResolvedChest(live, saved) {
+      const base = saved && typeof saved === 'object' ? saved : {};
+      const next = live && typeof live === 'object' ? live : {};
+      const merged = Object.assign({}, base, next);
+      if (typeof next.x !== 'number' && typeof base.x === 'number') {
+        merged.x = base.x;
+        merged.y = base.y;
+        merged.coordSpace = base.coordSpace || null;
+        merged.posSource = base.posSource || null;
+        merged.mapEntityId = next.mapEntityId || base.mapEntityId || null;
+      }
+      if ((!Array.isArray(next.items) || next.items.length === 0) && Array.isArray(base.items) && base.items.length) {
+        merged.items = base.items;
+      }
+      return merged;
+    }
+
+    function _sizedNode(node) {
+      if (!node) return null;
+      const w = node.displayWidth || node.width;
+      const h = node.displayHeight || node.height;
+      if (typeof w === 'number' && w > 0 && typeof h === 'number' && h > 0) {
+        return { node, w, h };
+      }
+      return null;
+    }
+
+    function _spriteBounds(sceneEnt, lib) {
+      const anchor = sceneEnt && (sceneEnt.container || sceneEnt);
+      let sized = _sizedNode(anchor);
+      if (!sized && anchor) {
+        const kids = anchor.list || anchor.children;
+        if (Array.isArray(kids)) {
+          for (let i = 0; i < kids.length && !sized; i++) sized = _sizedNode(kids[i]);
+        }
+      }
+      if (sized) {
+        // Position is the anchor node's x/y. Use that node's origin when it
+        // has a size; a child sprite only supplies width and height.
+        const originKnown = sized.node === anchor;
+        return {
+          spriteW: sized.w,
+          spriteH: sized.h,
+          originX: originKnown && typeof anchor.originX === 'number' ? anchor.originX : 0,
+          originY: originKnown && typeof anchor.originY === 'number' ? anchor.originY : 0,
+        };
+      }
+      const spriteSize = lib && lib.sprite && lib.sprite.size;
+      if (spriteSize && spriteSize.width > 0 && spriteSize.height > 0) {
+        return { spriteW: spriteSize.width, spriteH: spriteSize.height, originX: 0, originY: 0 };
+      }
+      const phys = lib && lib.physics;
+      const pw = phys && phys.size && phys.size.width;
+      const ph = phys && phys.size && phys.size.height;
+      const oy = phys && phys.offset && typeof phys.offset.y === 'number' ? phys.offset.y : 0;
+      if (typeof pw === 'number' && pw > 0 && typeof ph === 'number' && ph > 0) {
+        return { spriteW: pw, spriteH: ph + oy, originX: 0, originY: 0 };
+      }
+      return { spriteW: 32, spriteH: 32, originX: 0, originY: 0 };
+    }
+
+    function _attachChestSpriteBounds(mid, entry, mapEntityId) {
+      const scene = getScene();
+      const id = mapEntityId || (entry && entry.mapEntityId) || mid;
+      const sceneEnt = _lookupEntity(scene?.entities, id) || _lookupEntity(scene?.entities, mid);
+      const lib = _libraryEntity(entry && entry.entityType);
+      const bounds = _spriteBounds(sceneEnt, lib);
+      entry.spriteW = bounds.spriteW;
+      entry.spriteH = bounds.spriteH;
+      entry.originX = bounds.originX;
+      entry.originY = bounds.originY;
+      return entry;
+    }
+
+    function _attachChestWorldPos(mid, entry, mapEntityId) {
+      const pos = _readChestWorldPos(mid, mapEntityId || (entry && entry.mapEntityId));
+      if (pos) {
+        entry.x = pos.x;
+        entry.y = pos.y;
+        entry.posSource = pos.source || 'entity';
+        entry.coordSpace = pos.coordSpace || null;
+      }
+      _attachChestSpriteBounds(mid, entry, mapEntityId);
+      return entry;
+    }
+
+    function _logChestSummary(entry, mid) {
+      console.log(TAG, '[pdcDebug] chest ' + JSON.stringify({
+        typeId: entry.entityType || null,
+        mid: String(mid),
+        mapEntityId: entry.mapEntityId || null,
+        classified: true,
+        posSource: entry.posSource || null,
+        x: entry.x ?? null,
+        y: entry.y ?? null,
+        coordSpace: entry.coordSpace || null,
+        items: Array.isArray(entry.items) ? entry.items.length : 0,
+        landId: entry.landId || null,
+      }));
+    }
+
     // Extract items from a storage/chest message and cache by mid.
     function _tryExtractChestItems(mid, message) {
       const rawSlots = message.slots ?? message.items ?? message.storage ?? message.inventory ?? null;
@@ -2483,23 +2809,22 @@
           for (const s of slots) {
             const itemId = s?.item?.id ?? s?.itemId ?? s?.item ?? null;
             if (itemId === null || itemId === undefined) continue;
-            const qty = typeof s?.quantity === 'number' ? s.quantity
-                      : typeof s?.qty      === 'number' ? s.qty : 0;
-            items.push({ itemId: String(itemId), qty });
+            const qty = Number(s?.quantity ?? s?.qty ?? 0);
+            items.push({ itemId: String(itemId), qty: isFinite(qty) ? qty : 0 });
           }
         } else if (slots && typeof slots === 'object') {
           for (const [k, s] of Object.entries(slots)) {
             const itemId = s?.item?.id ?? s?.itemId ?? s?.item ?? k ?? null;
             if (itemId === null || itemId === undefined) continue;
-            const qty = typeof s?.quantity === 'number' ? s.quantity
-                      : typeof s?.qty      === 'number' ? s.qty : 0;
-            items.push({ itemId: String(itemId), qty });
+            const qty = Number(s?.quantity ?? s?.qty ?? 0);
+            items.push({ itemId: String(itemId), qty: isFinite(qty) ? qty : 0 });
           }
         }
       };
       processSlots(rawSlots);
       if (items.length === 0) return false;
       const entry = { items, size: message.size ?? items.length, capturedAt: Date.now() };
+      _attachChestWorldPos(mid, entry);
       _chestCache[mid] = entry;
       ctx.storageChests = { ..._chestCache };
       console.log(TAG, '[room][storage] chest cached from message', { mid, itemCount: items.length });
@@ -2526,6 +2851,8 @@
           ctx.playerX = _wv.x + _wv.width / 2;
           ctx.playerY = _wv.y + _wv.height / 2;
         }
+        const _mapIdNow = getScene()?.stateManager?.mapId;
+        if (_mapIdNow != null) ctx.mapId = String(_mapIdNow);
 
         const dx = ctx.playerX !== null && prevPlayerX !== null ? ctx.playerX - prevPlayerX : 0;
         const dy = ctx.playerY !== null && prevPlayerY !== null ? ctx.playerY - prevPlayerY : 0;
@@ -2780,6 +3107,24 @@
       } catch (_) {}
     }, 100);
 
+    // Live Phaser avatar height in world units. Pixels player objects expose
+    // tallest (height * scale) and the usual displayHeight / height*scaleY.
+    function readPlayerDisplayHeight(scene) {
+      try {
+        const player = scene?.selfPlayer;
+        if (!player) return null;
+        const scaled = (typeof player.height === 'number' && typeof player.scaleY === 'number')
+          ? player.height * Math.abs(player.scaleY)
+          : null;
+        const candidates = [player.tallest, player.displayHeight, scaled, player.height];
+        for (let i = 0; i < candidates.length; i++) {
+          const h = candidates[i];
+          if (typeof h === 'number' && isFinite(h) && h >= 16 && h <= 160) return h;
+        }
+      } catch (_) {}
+      return null;
+    }
+
     // ---- Camera position -----------------------------------------------------
     // Diff on rounded x,y so fractional sub-pixel movement doesn't spam output.
     let lastCamKey;
@@ -2789,8 +3134,12 @@
         const wv = getScene()?.cameras?.main?.worldView;
         if (!wv) return;
 
-        const zoom = getScene()?.cameras?.main?.zoom;
-        const key = `${Math.round(wv.x)},${Math.round(wv.y)},${Math.round(wv.width)},${Math.round(wv.height)},${zoom}`;
+        const cam = getScene()?.cameras?.main;
+        const zoom = cam?.zoom;
+        const cameraWidth = cam?.width;
+        const cameraHeight = cam?.height;
+        const playerDisplayHeight = readPlayerDisplayHeight(getScene());
+        const key = `${Math.round(wv.x)},${Math.round(wv.y)},${Math.round(wv.width)},${Math.round(wv.height)},${zoom},${cameraWidth},${cameraHeight},${playerDisplayHeight}`;
         if (key !== lastCamKey) {
           handleStateUpdate('camera moved', {
             x: Math.round(wv.x),
@@ -2801,12 +3150,19 @@
           // Send raw camera frame data for the floating sprite coordinate conversion.
           // scrollX/scrollY = world coords of top-left viewport edge (= worldView.x/y).
           // worldWidth/Height = world units visible in the canvas (accounts for zoom).
+          // cameraWidth/Height = Phaser camera viewport in game pixels. Pixels sizes
+          // the canvas to window.innerWidth/innerHeight, so CSS px / camera px is the
+          // game-to-screen scale. playerDisplayHeight is the live avatar height in
+          // world units (tallest / displayHeight), used so Pixin matches the player.
           saveToCompanion('cameraFrame', {
             scrollX:     wv.x,
             scrollY:     wv.y,
             worldWidth:  wv.width,
             worldHeight: wv.height,
             zoom:        (typeof zoom === 'number' && zoom > 0) ? zoom : null,
+            cameraWidth:  (typeof cameraWidth === 'number' && cameraWidth > 0) ? cameraWidth : null,
+            cameraHeight: (typeof cameraHeight === 'number' && cameraHeight > 0) ? cameraHeight : null,
+            playerDisplayHeight: playerDisplayHeight,
           });
           lastCamKey = key;
         }
@@ -3021,6 +3377,7 @@
           lastMapId = mapId;
           lastMapLimitsSnapshot = null; // re-report all limits for the new map
         }
+        if (mapId != null) ctx.mapId = String(mapId);
 
         // mapLimits ------------------------------------------------------------
         const limitItems = stateManager.mapLimits?.$items;
@@ -3611,10 +3968,16 @@
     // changes after each warp.  We keep the interval running and re-wrap
     // whenever the room object changes.
     let _wrappedRoom = null;
+    let _messageHookedRoom = null;
     setInterval(() => {
       try {
         const room = getScene()?.stateManager?.room;
-        if (!room || room === _wrappedRoom) return;
+        const coexistApi = window.PxCompanionCoexist;
+        const needsRewrap = coexistApi && typeof coexistApi.roomSendNeedsRewrap === 'function'
+          ? coexistApi.roomSendNeedsRewrap(room)
+          : false;
+        if (!room || (room === _wrappedRoom && !needsRewrap)) return;
+        const roomChanged = room !== _wrappedRoom;
         _wrappedRoom = room;
         const mapId = getScene()?.stateManager?.mapId ?? 'unknown';
 
@@ -3657,8 +4020,15 @@
           };
         } catch (e) { console.error('[timers] error setting up send wrapper:', e); }
 
+        try {
+          if (coexistApi && typeof coexistApi.markRoomSendOurs === 'function') {
+            coexistApi.markRoomSendOurs(room);
+          }
+        } catch (_) {}
+
         // Hook incoming messages for diagnostics and storage detection.
-        if (typeof room.onMessage === 'function') {
+        if (roomChanged && room !== _messageHookedRoom && typeof room.onMessage === 'function') {
+          _messageHookedRoom = room;
           try {
             room.onMessage('*', (type, message) => {
               const _typeStr   = String(type);
@@ -3859,52 +4229,107 @@
         if (!doForEach) return;
 
         doForEach((playerEntity, mid) => {
-          if (!playerEntity?.storage) return;
-          if (playerEntity.storage.transient) return; // skip trash bins
-          const slots = playerEntity.storage.slots;
-          if (!slots) return;
-
-          const items = [];
-          const slotForEach = typeof slots.forEach === 'function'
-            ? (cb) => slots.forEach(cb)
-            : (slots.$items ? (cb) => slots.$items.forEach(cb) : null);
-          if (!slotForEach) return;
-
-          slotForEach((slot) => {
-            const itemId = slot?.item?.id ?? slot?.item ?? slot?.itemId ?? null;
-            if (itemId == null) return;
-            const qty = typeof slot?.quantity === 'number' ? slot.quantity : 0;
-            items.push({ itemId: String(itemId), qty });
-          });
+          if (!_isStorageContainer(playerEntity)) return;
+          const items = _readStorageItems(playerEntity.storage);
 
           const midStr = String(mid);
-          const mapEnt = mapEntities
-            ? (typeof mapEntities.get === 'function' ? mapEntities.get(midStr) : null)
-            : null;
+          const mapEntityId = playerEntity.mapEntity_id ? String(playerEntity.mapEntity_id) : midStr;
+          const mapEnt = _lookupEntity(mapEntities, mapEntityId) || _lookupEntity(mapEntities, midStr);
 
           const entityType  = playerEntity.entity ?? mapEnt?.entity ?? null;
-          const storageName = playerEntity.storage.name ?? mapEnt?.storage?.name ?? null;
+          const storageName = playerEntity.storage?.name ?? mapEnt?.storage?.name ?? null;
           const existing    = _chestCache[midStr];
           // playerEntity.mapId is Colyseus-typed — prefer it as authoritative landId
           const entityMapId = playerEntity.mapId ? String(playerEntity.mapId) : null;
+          const lib = _libraryEntity(entityType);
 
           newEntries[midStr] = {
             items,
-            size:        playerEntity.storage.size ?? items.length,
+            size:        playerEntity.storage?.size ?? playerEntity.storage?.slotCount ?? lib?.storage?.slotCount ?? items.length,
             capturedAt:  Date.now(),
             source:      'selfPlayer',
             entityType:  entityType  ? String(entityType)  : null,
             storageName: storageName ? String(storageName) : null,
             landId:      entityMapId ?? (mapEnt ? mapId : null) ?? existing?.landId ?? null,
+            mapEntityId,
           };
+          _attachChestWorldPos(midStr, newEntries[midStr], mapEntityId);
+          if (newEntries[midStr].x == null) {
+            const pos = _readEntityPos(mapEnt, 'room') || _readEntityPos(playerEntity, 'selfPlayer');
+            if (pos) {
+              newEntries[midStr].x = pos.x;
+              newEntries[midStr].y = pos.y;
+              newEntries[midStr].coordSpace = pos.coordSpace;
+              newEntries[midStr].posSource = pos.source;
+            }
+          }
+          if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
+            newEntries[midStr].x = existing.x;
+            newEntries[midStr].y = existing.y;
+            newEntries[midStr].posSource = existing.posSource || 'previous';
+            if (existing.coordSpace) newEntries[midStr].coordSpace = existing.coordSpace;
+          }
+          _logChestSummary(newEntries[midStr], midStr);
+        });
+
+        // Map entities include special storage whose names do not say "chest".
+        // Cache them even when slots have not synced yet, so hover can still find them.
+        _forEachEntity(mapEntities, (mapEnt, mid) => {
+          const midStr = String(mapEnt && mapEnt.mid ? mapEnt.mid : mid);
+          const already = Object.keys(newEntries).some((key) => key === midStr || newEntries[key].mapEntityId === midStr);
+          if (already || !_isStorageContainer(mapEnt)) return;
+          const items = _readStorageItems(mapEnt.storage);
+          const entityType = mapEnt.entity ?? mapEnt.entityType ?? null;
+          const lib = _libraryEntity(entityType);
+          const existing = _chestCache[midStr];
+          newEntries[midStr] = {
+            items: items.length ? items : (existing?.items || []),
+            size: mapEnt.storage?.size ?? mapEnt.storage?.slotCount ?? lib?.storage?.slotCount ?? items.length,
+            capturedAt: Date.now(),
+            source: items.length ? 'mapEntity' : (existing?.source || 'mapEntity'),
+            entityType: entityType ? String(entityType) : null,
+            storageName: mapEnt.storage?.name ? String(mapEnt.storage.name) : (existing?.storageName || null),
+            landId: mapEnt.mapId ? String(mapEnt.mapId) : (mapId != null ? String(mapId) : (existing?.landId ?? null)),
+            mapEntityId: midStr,
+          };
+          _attachChestWorldPos(midStr, newEntries[midStr], midStr);
+          if (newEntries[midStr].x == null) {
+            const pos = _readEntityPos(mapEnt, 'room');
+            if (pos) {
+              newEntries[midStr].x = pos.x;
+              newEntries[midStr].y = pos.y;
+              newEntries[midStr].coordSpace = pos.coordSpace;
+              newEntries[midStr].posSource = pos.source;
+            }
+          }
+          if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
+            newEntries[midStr].x = existing.x;
+            newEntries[midStr].y = existing.y;
+            newEntries[midStr].posSource = existing.posSource || 'previous';
+            if (existing.coordSpace) newEntries[midStr].coordSpace = existing.coordSpace;
+          }
+          _logChestSummary(newEntries[midStr], midStr);
         });
 
         const _hashable = {};
         for (const [_m, _e] of Object.entries(newEntries)) {
-          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId };
+          _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId, x: _e.x, y: _e.y, coordSpace: _e.coordSpace, mapEntityId: _e.mapEntityId, spriteW: _e.spriteW, spriteH: _e.spriteH };
         }
         const hash = JSON.stringify(_hashable);
-        if (hash === _lastSelfPlayerChestHash) return;
+        if (hash === _lastSelfPlayerChestHash) {
+          // The summary can match while a later cache load wiped positions.
+          // Put the resolved scan back onto the list hover and highlight read.
+          let restored = false;
+          for (const [midStr, entry] of Object.entries(newEntries)) {
+            const cached = _chestCache[midStr];
+            if (!cached || cached.x !== entry.x || cached.y !== entry.y || cached.posSource !== entry.posSource || cached.spriteW !== entry.spriteW || cached.spriteH !== entry.spriteH) {
+              _chestCache[midStr] = entry;
+              restored = true;
+            }
+          }
+          if (restored) ctx.storageChests = { ..._chestCache };
+          return;
+        }
         _lastSelfPlayerChestHash = hash;
 
         // Collect the landIds covered by this scan
@@ -3939,7 +4364,9 @@
         for (const [midStr, entry] of Object.entries(newEntries)) {
           saveToCompanion('chestCache', { mid: midStr, ...entry });
         }
-      } catch (_) {}
+      } catch (err) {
+        pdcRememberError('storage-scan', err, null);
+      }
     }, 2000);
 
     // ---- room.state.storage — backup while chest window is open — 2 s interval -
@@ -3993,6 +4420,7 @@
           capturedAt: Date.now(), source: 'openWindow',
           landId: existing?.landId ?? mapId,
         };
+        _attachChestWorldPos(mid, entry);
         _chestCache[mid]  = entry;
         ctx.storageChests = { ..._chestCache };
         console.log(TAG, `[storage] openWindow: ${items.length} items, mid=${mid}, source=openWindow`);
@@ -4125,6 +4553,39 @@
         console.error('[land-report] error in snapshot:', err);
       }
     }, 1000);
+
+    _pdcCollectLiveStorage = function () {
+      const found = [];
+      const scene = getScene();
+      const mapId = scene?.stateManager?.mapId ?? null;
+      const collections = [
+        ['map', scene?.stateManager?.room?.state?.entities],
+        ['selfPlayer', scene?.stateManager?.selfPlayer?.entities],
+      ];
+      collections.forEach(([source, collection]) => {
+        _forEachEntity(collection, (ent, mid) => {
+          const lib = _libraryEntity(ent && (ent.entity || ent.entityType));
+          const storage = ent && ent.storage;
+          const transient = !!(storage && storage.transient) || !!(lib && lib.storage && lib.storage.transient);
+          const isStorage = _isStorageContainer(ent) || (lib && lib.type === 'storage');
+          if (!isStorage && !transient) return;
+          const pos = _posFromEntity(ent);
+          found.push({
+            source,
+            mid: String(mid),
+            type: ent && (ent.entity || ent.entityType) || null,
+            libraryType: lib && lib.type || null,
+            slotCount: storage?.slotCount ?? storage?.size ?? lib?.storage?.slotCount ?? null,
+            transient,
+            classifiedStorage: _isStorageContainer(ent),
+            mapId: ent && ent.mapId ? String(ent.mapId) : (mapId != null ? String(mapId) : null),
+            position: pos,
+            firstSlots: _pdcFirstSlots(storage),
+          });
+        });
+      });
+      return found;
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -4150,6 +4611,87 @@
   // Expected: browser downloads "pixels-companion-export-YYYY-MM-DD.json"
   window.exportCompanionData = function () {
     saveToCompanion('__export', {});
+  };
+
+  function _pdcSlotShape(slot) {
+    if (slot == null) return null;
+    if (typeof slot !== 'object') return { type: typeof slot, value: String(slot) };
+    const item = slot.item;
+    return {
+      keys: Object.keys(slot).slice(0, 12),
+      item: item && typeof item === 'object'
+        ? { keys: Object.keys(item).slice(0, 8), id: item.id ?? item.itemId ?? null }
+        : (item ?? null),
+      itemId: slot.itemId ?? null,
+      id: slot.id ?? null,
+      quantity: slot.quantity ?? null,
+      qty: slot.qty ?? null,
+    };
+  }
+
+  function _pdcFirstSlots(storage) {
+    const slots = storage && storage.slots;
+    const out = [];
+    if (!slots) return out;
+    const push = (slot) => { if (out.length < 2) out.push(_pdcSlotShape(slot)); };
+    try {
+      if (typeof slots.forEach === 'function') slots.forEach(push);
+      else if (slots.$items && typeof slots.$items.forEach === 'function') slots.$items.forEach(push);
+      else if (Array.isArray(slots)) slots.forEach(push);
+    } catch (err) {
+      pdcRememberError('pdcDiag-slots', err, null);
+    }
+    return out;
+  }
+
+  function _pdcLiveStorageEntities() {
+    try { return _pdcCollectLiveStorage(); } catch (err) {
+      pdcRememberError('pdcDiag-live', err, null);
+      return [];
+    }
+  }
+
+  function _pdcAskContent() {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        window.removeEventListener('message', onMsg);
+        resolve(null);
+      }, 800);
+      function onMsg(event) {
+        if (event.source !== window) return;
+        if (!event.data || event.data.source !== 'pixels-companion-host' || event.data.category !== 'pdcDiagResponse') return;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMsg);
+        resolve(event.data.data || null);
+      }
+      window.addEventListener('message', onMsg);
+      window.postMessage({ source: 'pixels-companion-diag', category: 'pdcDiagRequest' }, '*');
+    });
+  }
+
+  // Page-console helper. Content scripts cannot define this on the page window.
+  //   localStorage.pdcDebug = '1'
+  //   await pdcDiag()
+  window.pdcDiag = async function pdcDiag() {
+    const content = await _pdcAskContent();
+    const report = {
+      version: (content && content.version) || '0.3.5',
+      commit: (content && content.commit) || PDC_COMMIT,
+      mapId: _pdcCurrentMapId() ?? (content && content.mapId) ?? null,
+      liveStorage: _pdcLiveStorageEntities(),
+      itemsMeta: content ? content.itemsMeta : { state: 'content-script-did-not-reply' },
+      cachedChests: content ? content.chests : [],
+      errors: [].concat((content && content.errors) || [], _pdcErrors).slice(-20),
+    };
+    const text = JSON.stringify(report, null, 2);
+    window.console.log(TAG, 'pdcDiag report\n' + text);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+      else window.console.warn(TAG, 'pdcDiag could not copy to the clipboard');
+    } catch (err) {
+      window.console.warn(TAG, 'pdcDiag clipboard copy failed', err);
+    }
+    return report;
   };
 
 })();
