@@ -176,14 +176,37 @@
     if (!pos) return null;
     const x = pos.x;
     const y = pos.y;
-    if (pos.coordSpace === 'tile' || pos.units === 'tile') return { x: x * 32, y: y * 32 };
-    if (pos.coordSpace === 'px' || pos.units === 'px') return { x, y };
+    // A point already inside the camera view is world pixels. Farm chests on
+    // shareRent374197 sit at x 2888–3232, which matches the camera, not tiles.
     if (cameraNeighborhoodContains(x, y, cam)) return { x, y };
+    if (pos.coordSpace === 'px' || pos.units === 'px') return { x, y };
+    // Coordinates under 512 stay unscaled unless the raw point is outside the
+    // camera and only the point scaled by the 32px tile size lands near it.
     const looksLikeTiles = Math.abs(x) < 512 && Math.abs(y) < 512;
     if (looksLikeTiles && cameraNeighborhoodContains(x * 32, y * 32, cam)) {
       return { x: x * 32, y: y * 32 };
     }
     return { x, y };
+  }
+
+  /**
+   * Saved chest caches can arrive after the live scan and must not wipe a
+   * position the scan already resolved. Live fields win when they are present.
+   */
+  function mergeResolvedChest(live, saved) {
+    const base = saved && typeof saved === 'object' ? saved : {};
+    const next = live && typeof live === 'object' ? live : {};
+    const merged = Object.assign({}, base, next);
+    if (typeof next.x !== 'number' && typeof base.x === 'number') {
+      merged.x = base.x;
+      merged.y = base.y;
+      if (base.coordSpace) merged.coordSpace = base.coordSpace;
+      if (base.posSource) merged.posSource = base.posSource;
+    }
+    if ((!Array.isArray(next.items) || next.items.length === 0) && Array.isArray(base.items) && base.items.length) {
+      merged.items = base.items;
+    }
+    return merged;
   }
 
   /** Keep a scroll container's position across a DOM rebuild. */
@@ -495,6 +518,7 @@
     readWorldPos,
     readChestPos,
     normalizeWorldPos,
+    mergeResolvedChest,
     restoreScrollTop,
     worldToScreenPoint,
     dockStorageRect,

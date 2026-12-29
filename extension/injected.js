@@ -2284,7 +2284,9 @@
           if (d.stacked)   _stackedCache   = d.stacked;
           if (d.chestCaches && typeof d.chestCaches === 'object') {
             for (const [mid, entry] of Object.entries(d.chestCaches)) {
-              _chestCache[mid] = entry;
+              // A saved cache often has contents but no position. Keep the
+              // position the live scan already resolved for this chest.
+              _chestCache[mid] = _mergeResolvedChest(_chestCache[mid], entry);
             }
             if (Object.keys(d.chestCaches).length > 0) {
               ctx.storageChests = { ..._chestCache };
@@ -2672,7 +2674,9 @@
       const tx = ent.position && ent.position.x;
       const ty = ent.position && ent.position.y;
       if (typeof tx === 'number' && typeof ty === 'number' && isFinite(tx) && isFinite(ty)) {
-        return { x: tx, y: ty, source: source || 'position', coordSpace: 'tile' };
+        // Live farm room positions are already world pixels. Leave the space
+        // unset so hover compares the point with the camera instead of scaling.
+        return { x: tx, y: ty, source: source || 'position', coordSpace: null };
       }
       return null;
     }
@@ -2694,13 +2698,30 @@
       return _readEntityPos(playerEnt, 'selfPlayer');
     }
 
+    function _mergeResolvedChest(live, saved) {
+      const base = saved && typeof saved === 'object' ? saved : {};
+      const next = live && typeof live === 'object' ? live : {};
+      const merged = Object.assign({}, base, next);
+      if (typeof next.x !== 'number' && typeof base.x === 'number') {
+        merged.x = base.x;
+        merged.y = base.y;
+        merged.coordSpace = base.coordSpace || null;
+        merged.posSource = base.posSource || null;
+        merged.mapEntityId = next.mapEntityId || base.mapEntityId || null;
+      }
+      if ((!Array.isArray(next.items) || next.items.length === 0) && Array.isArray(base.items) && base.items.length) {
+        merged.items = base.items;
+      }
+      return merged;
+    }
+
     function _attachChestWorldPos(mid, entry, mapEntityId) {
       const pos = _readChestWorldPos(mid, mapEntityId || (entry && entry.mapEntityId));
       if (pos) {
         entry.x = pos.x;
         entry.y = pos.y;
         entry.posSource = pos.source || 'entity';
-        entry.coordSpace = pos.coordSpace || 'tile';
+        entry.coordSpace = pos.coordSpace || null;
       }
       return entry;
     }
@@ -4237,7 +4258,20 @@
           _hashable[_m] = { items: _e.items, size: _e.size, entityType: _e.entityType, storageName: _e.storageName, landId: _e.landId, x: _e.x, y: _e.y, coordSpace: _e.coordSpace, mapEntityId: _e.mapEntityId };
         }
         const hash = JSON.stringify(_hashable);
-        if (hash === _lastSelfPlayerChestHash) return;
+        if (hash === _lastSelfPlayerChestHash) {
+          // The summary can match while a later cache load wiped positions.
+          // Put the resolved scan back onto the list hover and highlight read.
+          let restored = false;
+          for (const [midStr, entry] of Object.entries(newEntries)) {
+            const cached = _chestCache[midStr];
+            if (!cached || cached.x !== entry.x || cached.y !== entry.y || cached.posSource !== entry.posSource) {
+              _chestCache[midStr] = entry;
+              restored = true;
+            }
+          }
+          if (restored) ctx.storageChests = { ..._chestCache };
+          return;
+        }
         _lastSelfPlayerChestHash = hash;
 
         // Collect the landIds covered by this scan

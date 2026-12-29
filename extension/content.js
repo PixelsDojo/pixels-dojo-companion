@@ -2557,6 +2557,8 @@
     // ---- Camera frame handler ------------------------------------------------
     function onCameraFrame(cam) {
       latestCameraFrame = cam;
+      if (_chestPointer) updateChestHoverTooltip();
+      if (_storageHoverItemId || _storageLookupItemId) updateChestHighlights();
     }
 
     // ---- Message rendering ---------------------------------------------------
@@ -4989,6 +4991,8 @@
       if (taskboardDrawerOpen) {
         renderTaskboardDrawer();
       }
+      if (_chestPointer) updateChestHoverTooltip();
+      if (_storageHoverItemId || _storageLookupItemId) updateChestHighlights();
       // Load profile once per player session
       if (!profileLoaded && data?.playerId) {
         profileLoaded = true;

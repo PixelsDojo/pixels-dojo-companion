@@ -389,6 +389,69 @@ test('a chest whose slots have not loaded asks the player to open it', () => {
   assert.deepStrictEqual(preview.items, []);
 });
 
+test('655c303 farm log chests highlight and preview from world-pixel room positions', () => {
+  const cam = { scrollX: 2830, scrollY: 2957, worldWidth: 684, worldHeight: 299 };
+  const canvas = { left: 0, top: 0, width: 1367, height: 598 };
+  const chests = {
+    '677b5102015d8a074d6a30c1': {
+      entityType: 'ent_xmasStorage_24', landId: 'shareRent374197', source: 'selfPlayer',
+      mapEntityId: '677b4fef015d8a074d6a086f', x: 3104, y: 3112, posSource: 'room',
+      items: [{ itemId: 'itm_cloverSeeds', qty: 78 }, { itemId: 'itm_farmShare', qty: 1 }],
+    },
+    '69858812c4f7fe76522c3d7d': {
+      entityType: 'ent_neonchest', landId: 'shareRent374197', source: 'selfPlayer',
+      mapEntityId: '6985880bc4f7fe76522c3d71', x: 3232, y: 3120, posSource: 'room',
+      items: [{ itemId: 'itm_roughstone_03', qty: 74 }, { itemId: 'itm_farmShare', qty: 1 }],
+    },
+    '6a44e646f7c47a7272abb436': {
+      entityType: 'ent_woodchest_02', landId: 'shareRent374197', source: 'selfPlayer',
+      mapEntityId: '6a44e630f7c47a7272abb3eb', x: 2888, y: 3048, posSource: 'room',
+      items: [{ itemId: 'itm_infiniportable', qty: 10 }, { itemId: 'itm_farmShare', qty: 1 }],
+    },
+    '6a44e66af7c47a7272abb4b6': {
+      entityType: 'ent_woodchest_02', landId: 'shareRent374197', source: 'selfPlayer',
+      mapEntityId: '6a44e631f7c47a7272abb3ed', x: 2920, y: 3048, posSource: 'room',
+      items: [{ itemId: 'itm_silkfiber', qty: 31 }, { itemId: 'itm_farmShare', qty: 1 }],
+    },
+    '6a4551d541d51cd9dc07f867': {
+      entityType: 'ent_woodchest_02', landId: 'shareRent374197', source: 'selfPlayer',
+      mapEntityId: '6a44e635f7c47a7272abb41d', x: 2984, y: 3048, posSource: 'room',
+      items: [{ itemId: 'itm_tatoseeds', qty: 229 }, { itemId: 'itm_farmShare', qty: 1 }],
+    },
+    '6a45522741d51cd9dc07f955': {
+      entityType: 'ent_woodchest_02', landId: 'shareRent374197', source: 'selfPlayer',
+      mapEntityId: '6a44e633f7c47a7272abb41a', x: 2952, y: 3048, posSource: 'room',
+      items: [{ itemId: 'itm_cubecumber', qty: 52 }, { itemId: 'itm_farmShare', qty: 1 }],
+    },
+  };
+
+  const stale = storage.mergeResolvedChest(chests['677b5102015d8a074d6a30c1'], {
+    entityType: 'ent_xmasStorage_24', landId: 'shareRent374197', source: 'selfPlayer',
+    items: [{ itemId: 'itm_cloverSeeds', qty: 78 }],
+  });
+  assert.strictEqual(stale.x, 3104);
+  assert.strictEqual(stale.y, 3112);
+
+  const hits = storage.findChestsWithItem(chests, 'itm_farmShare', 'shareRent374197');
+  assert.strictEqual(hits.length, 6);
+  const explained = storage.explainChestHighlights(hits, cam, canvas);
+  assert.strictEqual(explained.skips.length, 0);
+  assert.strictEqual(explained.targets.length, 6);
+
+  Object.keys(chests).forEach((mid) => {
+    const chest = chests[mid];
+    const world = storage.normalizeWorldPos({ x: chest.x, y: chest.y }, cam);
+    assert.deepStrictEqual(world, { x: chest.x, y: chest.y });
+    const screen = storage.worldToScreenPoint(world.x, world.y, cam, canvas);
+    assert.strictEqual(screen.onScreen, true);
+    const hover = storage.chestUnderPointer(chests, 'shareRent374197', { x: screen.x, y: screen.y }, cam, canvas);
+    assert.ok(hover, 'hover should open ' + mid);
+    assert.strictEqual(hover.mid, mid);
+    const preview = storage.formatChestPreview(hover.chest, { mid });
+    assert.ok(preview.items.length > 0);
+  });
+});
+
 test('shareRent374197 map chests classify from the library and hover from tile positions', () => {
   const library = {
     ent_xmasStorage_24: { type: 'storage', storage: { slotCount: 36, transient: false } },
