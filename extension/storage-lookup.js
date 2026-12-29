@@ -236,6 +236,26 @@
   }
 
   /**
+   * Screen positions for every current-map chest in a lookup result.
+   * A chest with no world position is skipped, but the others are kept.
+   */
+  function chestHighlightTargets(matches, cam, canvasRect) {
+    const out = [];
+    (Array.isArray(matches) ? matches : []).forEach((hit) => {
+      if (!hit || !hit.onCurrentMap) return;
+      const raw = (typeof hit.x === 'number' && typeof hit.y === 'number')
+        ? { x: hit.x, y: hit.y, coordSpace: hit.coordSpace || null }
+        : null;
+      const pos = normalizeWorldPos(raw, cam);
+      if (!pos || !cam || !canvasRect) return;
+      const screen = worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
+      if (!screen || !screen.onScreen) return;
+      out.push({ mid: hit.mid, name: hit.name, x: screen.x, y: screen.y });
+    });
+    return out;
+  }
+
+  /**
    * Find the current-map chest under a screen pointer.
    * Hitbox is about 28 world units, converted through the live camera frame.
    */
@@ -399,6 +419,7 @@
     dockStorageRect,
     chestLabel,
     chestOnMap,
+    chestHighlightTargets,
     chestUnderPointer,
     formatChestPreview,
     chestTooltipRect,

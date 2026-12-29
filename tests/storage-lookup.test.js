@@ -287,6 +287,45 @@ test('chest highlight marker stays readable as camera zoom changes', () => {
   assert.ok(zoomedIn <= 88);
 });
 
+test('an item spread across regular and special chests highlights every current-map chest', () => {
+  const chests = {
+    wood: {
+      entityType: 'ent_storageChest',
+      storageName: 'Wood chest',
+      landId: 'shareInterior',
+      x: 1760, y: 1300, coordSpace: 'px',
+      items: [{ item: { id: 'itm_popberryFruit' }, quantity: 12 }],
+    },
+    neon: {
+      entityType: 'ent_neonchest',
+      storageName: 'Neon Zone chest',
+      landId: 'shareInterior',
+      x: 1900, y: 1360, coordSpace: 'px',
+      items: [{ item: { id: 'itm_popberryFruit' }, quantity: 151 }],
+    },
+    xmas: {
+      entityType: 'ent_xmasStorage_24',
+      storageName: 'Christmas chest',
+      landId: 'shareInterior',
+      x: 2040, y: 1280, coordSpace: 'px',
+      items: [{ item: { id: 'itm_popberryFruit' }, quantity: 8 }],
+    },
+    away: {
+      entityType: 'ent_storageChest',
+      landId: 'shareRent',
+      x: 1760, y: 1300, coordSpace: 'px',
+      items: [{ item: { id: 'itm_popberryFruit' }, quantity: 99 }],
+    },
+  };
+  const hits = storage.findChestsWithItem(chests, 'itm_popberryFruit', 'shareInterior');
+  assert.strictEqual(hits.filter((hit) => hit.onCurrentMap).length, 3);
+  const cam = { scrollX: 1600, scrollY: 1200, worldWidth: 668, worldHeight: 292.5 };
+  const canvas = { left: 0, top: 0, width: 1336, height: 585 };
+  const markers = storage.chestHighlightTargets(hits, cam, canvas);
+  assert.strictEqual(markers.length, 3);
+  assert.deepStrictEqual(markers.map((m) => m.mid).sort(), ['neon', 'wood', 'xmas']);
+});
+
 test('chest tooltip clamps inside the viewport above the chest', () => {
   const box = storage.chestTooltipRect({ x: 20, y: 30 }, { width: 160, height: 72 }, { width: 1366, height: 768 });
   assert.ok(box.left >= 8);

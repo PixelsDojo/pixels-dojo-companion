@@ -19,7 +19,11 @@
   const console = Object.assign(Object.create(window.console), {
     log: function () {
       let on = false;
-      try { on = window.PX_COMPANION_DEBUG === true || window.localStorage.getItem('pxCompanionDebug') === '1'; } catch (_) {}
+      try {
+        on = window.PX_COMPANION_DEBUG === true
+          || window.localStorage.getItem('pxCompanionDebug') === '1'
+          || window.localStorage.getItem('pdcDebug') === '1';
+      } catch (_) {}
       if (on) window.console.log.apply(window.console, arguments);
     },
   });
@@ -2596,9 +2600,35 @@
       if (!collection || mid == null) return null;
       const key = String(mid);
       try {
-        if (typeof collection.get === 'function') return collection.get(key) ?? collection.get(mid) ?? null;
+        if (typeof collection.get === 'function') {
+          const direct = collection.get(key) ?? collection.get(mid) ?? collection.get(Number(mid));
+          if (direct) return direct;
+        }
         if (collection[key]) return collection[key];
+        if (collection[mid]) return collection[mid];
+        let found = null;
+        _forEachEntity(collection, (ent, id) => {
+          if (!found && String(id) === key) found = ent;
+          if (!found && ent && String(ent.mid) === key) found = ent;
+        });
+        return found;
       } catch (_) {}
+      return null;
+    }
+
+    function _posFromEntity(ent) {
+      if (!ent || typeof ent !== 'object') return null;
+      const pairs = [
+        [ent.x, ent.y],
+        [ent.worldX, ent.worldY],
+        [ent.position && ent.position.x, ent.position && ent.position.y],
+        [ent.container && ent.container.x, ent.container && ent.container.y],
+      ];
+      for (let i = 0; i < pairs.length; i++) {
+        const x = pairs[i][0];
+        const y = pairs[i][1];
+        if (typeof x === 'number' && typeof y === 'number' && isFinite(x) && isFinite(y)) return { x, y };
+      }
       return null;
     }
 
@@ -4098,6 +4128,14 @@
             landId:      entityMapId ?? (mapEnt ? mapId : null) ?? existing?.landId ?? null,
           };
           _attachChestWorldPos(midStr, newEntries[midStr]);
+          if (newEntries[midStr].x == null) {
+            const pos = _posFromEntity(mapEnt) || _posFromEntity(playerEntity);
+            if (pos) {
+              newEntries[midStr].x = pos.x;
+              newEntries[midStr].y = pos.y;
+              newEntries[midStr].coordSpace = 'px';
+            }
+          }
           if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
             newEntries[midStr].x = existing.x;
             newEntries[midStr].y = existing.y;
@@ -4123,9 +4161,20 @@
             landId: mapEnt.mapId ? String(mapEnt.mapId) : (mapId != null ? String(mapId) : (existing?.landId ?? null)),
           };
           _attachChestWorldPos(midStr, newEntries[midStr]);
+          if (newEntries[midStr].x == null) {
+            const pos = _posFromEntity(mapEnt);
+            if (pos) {
+              newEntries[midStr].x = pos.x;
+              newEntries[midStr].y = pos.y;
+              newEntries[midStr].coordSpace = 'px';
+            }
+          }
           if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
             newEntries[midStr].x = existing.x;
             newEntries[midStr].y = existing.y;
+          }
+          if (newEntries[midStr].x == null) {
+            console.log(TAG, '[pdcDebug] storage chest has no world position', midStr, entityType);
           }
         });
 

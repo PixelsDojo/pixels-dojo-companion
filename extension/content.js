@@ -22,7 +22,11 @@
   const console = Object.assign(Object.create(window.console), {
     log: function () {
       let on = false;
-      try { on = window.PX_COMPANION_DEBUG === true || window.localStorage.getItem('pxCompanionDebug') === '1'; } catch (_) {}
+      try {
+        on = window.PX_COMPANION_DEBUG === true
+          || window.localStorage.getItem('pxCompanionDebug') === '1'
+          || window.localStorage.getItem('pdcDebug') === '1';
+      } catch (_) {}
       if (on) window.console.log.apply(window.console, arguments);
     },
   });
@@ -3587,28 +3591,28 @@
         return;
       }
       const matches = api.findChestsWithItem(ctx.storageChests ?? {}, highlightId, _currentMapId());
-      console.log(TAG, '[hover] highlight', highlightId, 'matches', matches.length);
       const cam = latestCameraFrame;
       const canvas = _gameCanvas();
       const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
+      const targets = typeof api.chestHighlightTargets === 'function'
+        ? api.chestHighlightTargets(matches, cam, canvasRect)
+        : [];
+      console.log(TAG, '[hover] highlight', highlightId, 'matches', matches.length, 'markers', targets.length);
+      if (matches.length !== targets.length) {
+        console.log(TAG, '[hover] highlight skipped chests', matches.filter((hit) => !targets.some((t) => t.mid === hit.mid)).map((hit) => ({
+          mid: hit.mid, name: hit.name, x: hit.x, y: hit.y, onCurrentMap: hit.onCurrentMap,
+        })));
+      }
       layer.innerHTML = '';
-      matches.forEach((hit) => {
-        if (!hit.onCurrentMap) return;
-        const raw = (typeof hit.x === 'number' && typeof hit.y === 'number')
-          ? { x: hit.x, y: hit.y, coordSpace: hit.coordSpace || null }
-          : null;
-        const pos = api.normalizeWorldPos(raw, cam);
-        if (!pos || !cam || !canvasRect) return;
-        const screen = api.worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
-        if (!screen || !screen.onScreen) return;
+      targets.forEach((hit) => {
         const marker = document.createElement('div');
         marker.className = 'px-chest-marker';
         const mark = api && typeof api.chestMarkerSize === 'function'
           ? api.chestMarkerSize(cam, canvasRect)
           : 56;
         marker.style.setProperty('--px-chest-mark', mark + 'px');
-        marker.style.left = Math.round(screen.x) + 'px';
-        marker.style.top = Math.round(screen.y) + 'px';
+        marker.style.left = Math.round(hit.x) + 'px';
+        marker.style.top = Math.round(hit.y) + 'px';
         marker.title = hit.name;
         layer.appendChild(marker);
       });
@@ -3656,12 +3660,14 @@
         const shortName = shortChestItemName(name);
         const info = _storageMeta && it.itemId ? _storageMeta[it.itemId] : null;
         const imageUrl = info && typeof info.imageUrl === 'string' ? info.imageUrl : '';
-        const addFallback = () => {
+        const addFallback = (reason) => {
+          if (cell.querySelector('.px-chest-tip-name')) return;
           const fallback = document.createElement('span');
           fallback.className = 'px-chest-tip-name';
           fallback.textContent = shortName;
           fallback.title = name;
-          cell.insertBefore(fallback, qty);
+          cell.appendChild(fallback);
+          console.log(TAG, '[pdcDebug] icon fallback', { itemId: it.itemId, reason, imageUrl: imageUrl || null, metaReady: !!_storageMeta });
         };
         if (imageUrl) {
           const img = document.createElement('img');
@@ -3671,11 +3677,11 @@
           img.title = name;
           img.addEventListener('error', () => {
             if (img.parentNode) img.remove();
-            if (!cell.querySelector('.px-chest-tip-name')) addFallback();
+            addFallback('image failed to load');
           });
           cell.appendChild(img);
         } else {
-          addFallback();
+          addFallback(_storageMeta ? 'no imageUrl in items-meta' : 'items-meta not loaded yet');
         }
         cell.appendChild(qty);
         grid.appendChild(cell);
@@ -3739,23 +3745,8 @@
         title.className = 'px-chest-tip-title';
         title.textContent = preview.title;
         tip.appendChild(title);
-        let renderedItems = false;
         if (preview.items && preview.items.length) {
-          try {
-            renderChestTooltipItems(tip, preview);
-            renderedItems = tip.querySelectorAll('.px-chest-tip-slot').length > 0;
-          } catch (err) {
-            console.warn(TAG, 'chest icon preview failed, using item names', err);
-            renderedItems = false;
-          }
-        }
-        if (!renderedItems && preview.lines && preview.lines.length) {
-          preview.lines.forEach((line) => {
-            const row = document.createElement('div');
-            row.className = 'px-chest-tip-line';
-            row.textContent = line;
-            tip.appendChild(row);
-          });
+          renderChestTooltipItems(tip, preview);
         }
         if (preview.more > 0) {
           const more = document.createElement('div');
