@@ -253,6 +253,11 @@ test('clicking a storage item looks up and highlights matching chests', () => {
   assert.ok(contentJs.includes('Clear highlight'));
   assert.ok(contentJs.includes('_storageHoverItemId'), 'storage hover highlight state should exist');
   assert.ok(contentJs.includes('restoreStorageHoverAfterRender'), 'storage re-renders should not leave a stuck hover highlight');
+  assert.ok(contentJs.includes('orderStorageLocations'), 'storage should put the current land first');
+  assert.ok(contentJs.includes("makeSection(\n          'Backpack'") || contentJs.includes("'Backpack'"), 'backpack section should still render');
+  const browseFn = contentJs.slice(contentJs.indexOf('function _renderStorageBrowse'));
+  assert.ok(browseFn.indexOf("'Backpack'") > browseFn.indexOf('orderedLocs'), 'backpack should render after land storage');
+  assert.ok(read('extension/storage-lookup.js').includes('listChestItems'), 'chest lookup should read live Pixels slot shapes');
   assert.ok(injectedJs.includes('_readChestWorldPos'), 'injected.js should read chest world positions');
   assert.ok(injectedJs.includes('ctx.mapId'), 'player context should include the current map id');
 });

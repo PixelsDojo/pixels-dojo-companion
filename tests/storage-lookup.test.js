@@ -158,6 +158,69 @@ test('unscanned chest preview stays a quiet hint', () => {
   assert.deepStrictEqual(preview.items, []);
 });
 
+test('live Pixels chest slots still preview names and match storage lookup', () => {
+  const chest = {
+    storageName: 'Chest 101',
+    landId: 'shareInterior',
+    x: 1880,
+    y: 1340,
+    coordSpace: 'px',
+    capturedAt: 1,
+    source: 'selfPlayer',
+    items: [
+      { item: { id: 'itm_popberryFruit' }, quantity: 6 },
+      { item: 'itm_stick', quantity: 2 },
+      { id: 'itm_unknownLiveCrop', qty: 1 },
+    ],
+  };
+  const preview = storage.formatChestPreview(chest, {
+    mid: '101',
+    nameOf: (id) => id === 'itm_popberryFruit' ? 'Popberry' : (id === 'itm_stick' ? 'Stick' : ''),
+  });
+  assert.deepStrictEqual(preview.lines, ['Popberry × 6', 'Stick × 2', 'unknownLiveCrop × 1']);
+  assert.strictEqual(preview.items[0].itemId, 'itm_popberryFruit');
+  assert.strictEqual(preview.items[0].name, 'Popberry');
+  assert.ok(preview.lines.every((line) => line.trim() && !/^×/.test(line.trim())));
+  assert.strictEqual(storage.itemQtyInChest(chest, 'itm_popberryFruit'), 6);
+  const hits = storage.findChestsWithItem({ 101: chest }, 'itm_popberryFruit', 'shareInterior');
+  assert.strictEqual(hits.length, 1);
+  assert.strictEqual(hits[0].qty, 6);
+});
+
+test('zoomed live camera still hits a map-pixel chest', () => {
+  const chests = {
+    101: {
+      storageName: 'Chest 101',
+      landId: 'shareInterior',
+      x: 1880,
+      y: 1340,
+      coordSpace: 'px',
+      capturedAt: 1,
+      items: [{ item: { id: 'itm_popberryFruit' }, quantity: 6 }],
+    },
+  };
+  const cam = { scrollX: 1600, scrollY: 1200, worldWidth: 668, worldHeight: 292.5 };
+  const canvas = { left: 0, top: 0, width: 1336, height: 585 };
+  const screen = storage.worldToScreenPoint(1880, 1340, cam, canvas);
+  const hit = storage.chestUnderPointer(chests, 'shareInterior', { x: screen.x, y: screen.y }, cam, canvas);
+  assert.ok(hit);
+  assert.strictEqual(hit.mid, '101');
+});
+
+test('current land storage sorts ahead of other lands', () => {
+  const sections = [
+    { label: 'Speck — outside', landId: 'shareRent', sort: 0 },
+    { label: 'Speck — inside', landId: 'shareInterior', sort: 1 },
+    { label: 'Land 12 — outside', landId: 'pixelsNFTFarm-12', sort: 22 },
+  ];
+  const ordered = storage.orderStorageLocations(sections, 'shareInterior');
+  assert.deepStrictEqual(ordered.map((s) => s.label), [
+    'Speck — inside',
+    'Speck — outside',
+    'Land 12 — outside',
+  ]);
+});
+
 test('hover highlight overrides a pinned lookup and restores it on leave', () => {
   assert.strictEqual(storage.activeHighlightItemId('itm_wood', 'itm_popberry'), 'itm_wood');
   assert.strictEqual(storage.activeHighlightItemId(null, 'itm_popberry'), 'itm_popberry');

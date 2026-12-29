@@ -12,14 +12,63 @@
   const WIDE_DOCK_MIN_WIDTH = 1500;
   const CENTER_SAFE_RATIO = 0.58;
 
+  function chestItemId(entry) {
+    if (entry == null) return '';
+    if (typeof entry === 'string' || typeof entry === 'number') return String(entry);
+    if (typeof entry !== 'object') return '';
+    const nested = entry.item;
+    const raw = entry.itemId
+      || (nested && typeof nested === 'object' ? (nested.id || nested.itemId) : null)
+      || (typeof nested === 'string' || typeof nested === 'number' ? nested : null)
+      || entry.id
+      || '';
+    const id = String(raw || '');
+    return id === '[object Object]' ? '' : id;
+  }
+
+  function chestItemQty(entry) {
+    if (entry == null || typeof entry !== 'object') return 0;
+    const qty = Number(entry.qty ?? entry.quantity);
+    return isFinite(qty) ? qty : 0;
+  }
+
+  /**
+   * Live Pixels chest slots are { item: { id }, quantity }.
+   * Cached companion chests are { itemId, qty }. Accept both, plus slot maps.
+   */
+  function listChestItems(chest) {
+    const raw = chest && chest.items;
+    const out = [];
+    const push = (entry, key) => {
+      if (entry == null) return;
+      if (typeof entry === 'number') {
+        if (key) out.push({ itemId: String(key), qty: entry });
+        return;
+      }
+      const id = chestItemId(entry) || (key && String(key).indexOf('itm_') === 0 ? String(key) : '');
+      if (!id) return;
+      out.push({ itemId: id, qty: chestItemQty(entry) });
+    };
+    if (Array.isArray(raw)) {
+      raw.forEach((entry) => push(entry));
+      return out;
+    }
+    if (raw && typeof raw === 'object') {
+      if (typeof raw.forEach === 'function' && typeof raw.length === 'number') {
+        raw.forEach((entry) => push(entry));
+        return out;
+      }
+      Object.keys(raw).forEach((key) => push(raw[key], key));
+    }
+    return out;
+  }
+
   function itemQtyInChest(chest, itemId) {
     if (!chest || !itemId) return 0;
-    const items = chest.items || [];
+    const items = listChestItems(chest);
     let qty = 0;
     for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      const id = it && (it.itemId || it.id);
-      if (id && String(id) === String(itemId)) qty += Number(it.qty ?? it.quantity) || 0;
+      if (String(items[i].itemId) === String(itemId)) qty += items[i].qty;
     }
     return qty;
   }
@@ -228,18 +277,21 @@
     const nameOf = (opts && typeof opts.nameOf === 'function') ? opts.nameOf : defaultItemName;
     const mid = opts && opts.mid;
     const title = chestLabel(chest, mid);
-    const items = (chest && Array.isArray(chest.items)) ? chest.items : null;
-    if (!chest || items == null || (items.length === 0 && chest.capturedAt == null && chest.source == null)) {
+    const rawItems = chest && chest.items;
+    const hasItemData = Array.isArray(rawItems) || (rawItems && typeof rawItems === 'object');
+    if (!chest || (!hasItemData && chest.capturedAt == null && chest.source == null)) {
       return { title, lines: [], items: [], more: 0, hint: 'Open chest to preview', empty: true };
     }
+    const items = listChestItems(chest);
     if (items.length === 0) {
       return { title, lines: [], items: [], more: 0, hint: 'Empty', empty: true };
     }
     const previewItems = items.slice(0, cap).map((it) => {
-      const id = it && (it.itemId || it.id);
-      const qty = Number(it && (it.qty ?? it.quantity)) || 0;
-      const name = nameOf(id);
-      return { itemId: id ? String(id) : '', qty, name };
+      const id = it.itemId;
+      const qty = it.qty;
+      const named = nameOf(id);
+      const name = (named && String(named).trim()) || defaultItemName(id) || 'item';
+      return { itemId: id, qty, name };
     });
     const lines = previewItems.map((it) => it.name + ' × ' + it.qty);
     return {
@@ -261,6 +313,24 @@
     return pinnedItemId || null;
   }
 
+  /**
+   * Put the land the player is standing in first. Other lands keep their
+   * existing sort. Backpack is rendered separately, after every land.
+   */
+  function orderStorageLocations(sections, currentMapId) {
+    const list = Array.isArray(sections) ? sections.slice() : [];
+    list.sort((a, b) => {
+      const aHere = !!(currentMapId && a && a.landId && String(a.landId) === String(currentMapId));
+      const bHere = !!(currentMapId && b && b.landId && String(b.landId) === String(currentMapId));
+      if (aHere !== bHere) return aHere ? -1 : 1;
+      const sortA = a && typeof a.sort === 'number' ? a.sort : 99;
+      const sortB = b && typeof b.sort === 'number' ? b.sort : 99;
+      if (sortA !== sortB) return sortA - sortB;
+      return String((a && a.label) || '').localeCompare(String((b && b.label) || ''));
+    });
+    return list;
+  }
+
   function chestTooltipRect(anchor, size, viewport) {
     const vw = viewport && viewport.width ? viewport.width : 1280;
     const vh = viewport && viewport.height ? viewport.height : 720;
@@ -278,6 +348,8 @@
     WIDE_DOCK_MIN_WIDTH,
     CHEST_HIT_WORLD,
     TOOLTIP_CAP,
+    chestItemId,
+    listChestItems,
     itemQtyInChest,
     findChestsWithItem,
     readWorldPos,
@@ -292,5 +364,6 @@
     formatChestPreview,
     chestTooltipRect,
     activeHighlightItemId,
+    orderStorageLocations,
   };
 });

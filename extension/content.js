@@ -1967,10 +1967,15 @@
       chestTip.id = 'px-chest-tooltip';
       chestTip.setAttribute('aria-hidden', 'true');
       document.body.appendChild(chestTip);
-      stModal.addEventListener('mousemove', (e) => {
+      const stBox = stModal.querySelector('#px-storage-modal-box');
+      stBox.addEventListener('mousemove', (e) => {
         _storagePointer = { x: e.clientX, y: e.clientY };
+        const item = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('#px-storage-content [data-item-id]')
+          : null;
+        setStorageHoverItem(item ? item.getAttribute('data-item-id') : null);
       });
-      stModal.addEventListener('mouseleave', () => {
+      stBox.addEventListener('mouseleave', () => {
         _storagePointer = null;
         clearStorageHoverHighlight();
       });
@@ -2471,11 +2476,15 @@
     // rAF loop — runs continuously every frame.
     function startFloatLoop() {
       function tick() {
-        updateFloatSprite();
-        if (isOpen) updatePanelPosition();
-        if (storageOpen) updateStorageDock();
-        if (_storageHoverItemId || _storageLookupItemId) updateChestHighlights();
-        if (_chestPointer) updateChestHoverTooltip();
+        try {
+          updateFloatSprite();
+          if (isOpen) updatePanelPosition();
+          if (storageOpen) updateStorageDock();
+          if (_storageHoverItemId || _storageLookupItemId) updateChestHighlights();
+          if (_chestPointer) updateChestHoverTooltip();
+        } catch (err) {
+          console.warn(TAG, 'float loop recovered', err);
+        }
         requestAnimationFrame(tick);
       }
       requestAnimationFrame(tick);
@@ -3560,6 +3569,7 @@
         return;
       }
       const matches = api.findChestsWithItem(ctx.storageChests ?? {}, highlightId, _currentMapId());
+      console.log(TAG, '[hover] highlight', highlightId, 'matches', matches.length);
       const cam = latestCameraFrame;
       const canvas = _gameCanvas();
       const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
@@ -3611,9 +3621,9 @@
         const qty = document.createElement('span');
         qty.className = 'px-chest-tip-qty';
         qty.textContent = '×' + it.qty;
-        const name = it.name || chestItemName(it.itemId);
+        const name = (it.name && String(it.name).trim()) || chestItemName(it.itemId) || 'item';
         const info = _storageMeta && it.itemId ? _storageMeta[it.itemId] : null;
-        const imageUrl = info && info.imageUrl;
+        const imageUrl = info && typeof info.imageUrl === 'string' ? info.imageUrl : '';
         if (imageUrl) {
           const img = document.createElement('img');
           img.className = 'px-chest-tip-icon';
@@ -3682,6 +3692,7 @@
         mid: hit.mid,
         nameOf: chestItemName,
       });
+      console.log(TAG, '[hover] chest', hit.mid, 'items', (preview.items || []).length, 'hint', preview.hint || '');
       const tipKey = [
         hit.mid,
         _storageMeta ? 'meta' : 'pending',
@@ -3696,9 +3707,17 @@
         title.className = 'px-chest-tip-title';
         title.textContent = preview.title;
         tip.appendChild(title);
+        let renderedItems = false;
         if (preview.items && preview.items.length) {
-          renderChestTooltipItems(tip, preview);
-        } else if (preview.lines && preview.lines.length) {
+          try {
+            renderChestTooltipItems(tip, preview);
+            renderedItems = tip.querySelectorAll('.px-chest-tip-item').length > 0;
+          } catch (err) {
+            console.warn(TAG, 'chest icon preview failed, using item names', err);
+            renderedItems = false;
+          }
+        }
+        if (!renderedItems && preview.lines && preview.lines.length) {
           preview.lines.forEach((line) => {
             const row = document.createElement('div');
             row.className = 'px-chest-tip-line';
@@ -3907,34 +3926,37 @@
         return wrap;
       }
 
-      // Backpack — sorted by qty desc
+      // Backpack — sorted by qty desc. Rendered after every land, because the
+      // in-game backpack is already visible.
       const bpEntries = Object.entries(inv)
         .filter(([id, qty]) => qty > 0 && (!search || _stName(id, meta).toLowerCase().includes(search)))
         .sort((a, b) => b[1] - a[1]);
       const bpTotal = bpEntries.reduce((s, [, q]) => s + q, 0);
-      if (!search || bpEntries.length > 0) {
-        content.appendChild(makeSection(
-          'Backpack',
-          `${bpEntries.length} types \xb7 ${bpTotal} items`,
-          bpEntries
-        ));
-        hasContent = true;
-      }
 
       // Group chests by location; merge items across all chests in each location
       const byLoc = {};
+      const listItems = (chest) => {
+        const api = _storageApi();
+        if (api && typeof api.listChestItems === 'function') return api.listChestItems(chest);
+        return Array.isArray(chest && chest.items) ? chest.items : [];
+      };
       for (const [, chest] of Object.entries(chests)) {
         const { label, sort } = _stParseMapLabel(chest.landId);
-        if (!byLoc[label]) byLoc[label] = { sort, chestCount: 0, merged: {}, newestAt: 0 };
+        if (!byLoc[label]) byLoc[label] = { label, landId: chest.landId || null, sort, chestCount: 0, merged: {}, newestAt: 0 };
         byLoc[label].chestCount++;
         byLoc[label].newestAt = Math.max(byLoc[label].newestAt, chest.capturedAt ?? 0);
-        for (const { itemId, qty } of chest.items) {
+        if (!byLoc[label].landId && chest.landId) byLoc[label].landId = chest.landId;
+        for (const { itemId, qty } of listItems(chest)) {
           byLoc[label].merged[itemId] = (byLoc[label].merged[itemId] ?? 0) + qty;
         }
       }
-      const sortedLocs = Object.entries(byLoc).sort((a, b) => a[1].sort - b[1].sort || a[0].localeCompare(b[0]));
+      const apiForOrder = _storageApi();
+      const locSections = Object.values(byLoc);
+      const orderedLocs = apiForOrder && typeof apiForOrder.orderStorageLocations === 'function'
+        ? apiForOrder.orderStorageLocations(locSections, _currentMapId())
+        : locSections.sort((a, b) => a.sort - b.sort || a.label.localeCompare(b.label));
 
-      for (const [locLabel, { chestCount, merged, newestAt }] of sortedLocs) {
+      for (const { label: locLabel, chestCount, merged, newestAt } of orderedLocs) {
         let locItems = Object.entries(merged).filter(([, q]) => q > 0);
         if (search) locItems = locItems.filter(([id]) => _stName(id, meta).toLowerCase().includes(search));
         if (search && locItems.length === 0) continue;
@@ -3944,6 +3966,15 @@
           _stEsc(locLabel),
           `${chestCount} chest${chestCount !== 1 ? 's' : ''} \xb7 ${locTotal} items \xb7 ${_stTimeAgo(newestAt)}`,
           locItems
+        ));
+        hasContent = true;
+      }
+
+      if (!search || bpEntries.length > 0) {
+        content.appendChild(makeSection(
+          'Backpack',
+          `${bpEntries.length} types \xb7 ${bpTotal} items`,
+          bpEntries
         ));
         hasContent = true;
       }
@@ -3959,7 +3990,7 @@
       if (search) {
         const totalQty = bpEntries.reduce((s, [, q]) => s + q, 0)
           + Object.values(chests).reduce((s, c) =>
-            s + c.items.filter(i => _stName(i.itemId, meta).toLowerCase().includes(search)).reduce((a, i) => a + i.qty, 0), 0);
+            s + listItems(c).filter(i => _stName(i.itemId, meta).toLowerCase().includes(search)).reduce((a, i) => a + i.qty, 0), 0);
         const summary = document.createElement('div');
         summary.className = 'px-st-search-summary';
         summary.textContent = `”${rawSearch.trim()}” — ${totalQty} total across all storage`;
@@ -3980,7 +4011,11 @@
       }
       for (const [, chest] of Object.entries(chests)) {
         const { label } = _stParseMapLabel(chest.landId);
-        for (const { itemId, qty } of chest.items) {
+        const api = _storageApi();
+        const items = api && typeof api.listChestItems === 'function'
+          ? api.listChestItems(chest)
+          : (Array.isArray(chest.items) ? chest.items : []);
+        for (const { itemId, qty } of items) {
           addItem(itemId, qty, label);
         }
       }
