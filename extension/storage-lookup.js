@@ -12,6 +12,38 @@
   const WIDE_DOCK_MIN_WIDTH = 1500;
   const CENTER_SAFE_RATIO = 0.58;
 
+  function normalizeItemId(itemId) {
+    return String(itemId || '').trim().toLowerCase();
+  }
+
+  function sameItemId(a, b) {
+    const left = normalizeItemId(a);
+    return !!left && left === normalizeItemId(b);
+  }
+
+  /**
+   * Compare land ids without depending on case. Farm aliases that the game
+   * already treats as the same land (pixelsNFTFarm-12, farmLand12, nftFarm12)
+   * share one key. Interior and exterior ids stay distinct.
+   */
+  function canonicalMapId(mapId) {
+    const raw = String(mapId || '').trim();
+    if (!raw) return '';
+    const lower = raw.toLowerCase();
+    const house = lower.match(/^nfthouse[_-]?(\d+)$/);
+    if (house) return 'house:' + house[1];
+    if (/^\d+$/.test(lower)) return 'land:' + lower;
+    const farm = lower.match(/^(?:pixelsnftfarm|farmland|nftfarm|nftland)[_-]?(\d+)$/);
+    if (farm) return 'land:' + farm[1];
+    return lower;
+  }
+
+  function sameMapId(a, b) {
+    const left = canonicalMapId(a);
+    const right = canonicalMapId(b);
+    return !!left && left === right;
+  }
+
   function chestItemId(entry) {
     if (entry == null) return '';
     if (typeof entry === 'string' || typeof entry === 'number') return String(entry);
@@ -68,7 +100,7 @@
     const items = listChestItems(chest);
     let qty = 0;
     for (let i = 0; i < items.length; i++) {
-      if (String(items[i].itemId) === String(itemId)) qty += items[i].qty;
+      if (sameItemId(items[i].itemId, itemId)) qty += items[i].qty;
     }
     return qty;
   }
@@ -93,7 +125,7 @@
         x: typeof chest.x === 'number' ? chest.x : null,
         y: typeof chest.y === 'number' ? chest.y : null,
         coordSpace: chest.coordSpace || null,
-        onCurrentMap: !currentMapId || !landId || String(currentMapId) === landId,
+        onCurrentMap: !currentMapId || !landId || sameMapId(currentMapId, landId),
       });
     });
     out.sort((a, b) => b.qty - a.qty || String(a.name).localeCompare(String(b.name)));
@@ -232,27 +264,53 @@
     if (!chest) return false;
     if (!currentMapId) return true;
     if (chest.landId == null || chest.landId === '') return true;
-    return String(chest.landId) === String(currentMapId);
+    return sameMapId(chest.landId, currentMapId);
   }
 
   /**
    * Screen positions for every current-map chest in a lookup result.
    * A chest with no world position is skipped, but the others are kept.
+   * `skips` records why a match did not get a marker.
    */
-  function chestHighlightTargets(matches, cam, canvasRect) {
-    const out = [];
+  function explainChestHighlights(matches, cam, canvasRect) {
+    const targets = [];
+    const skips = [];
     (Array.isArray(matches) ? matches : []).forEach((hit) => {
-      if (!hit || !hit.onCurrentMap) return;
-      const raw = (typeof hit.x === 'number' && typeof hit.y === 'number')
-        ? { x: hit.x, y: hit.y, coordSpace: hit.coordSpace || null }
-        : null;
+      if (!hit) return;
+      if (!hit.onCurrentMap) {
+        skips.push({ mid: hit.mid, name: hit.name, reason: 'other-map', landId: hit.landId || null });
+        return;
+      }
+      if (typeof hit.x !== 'number' || typeof hit.y !== 'number') {
+        skips.push({ mid: hit.mid, name: hit.name, reason: 'no-position', x: hit.x, y: hit.y });
+        return;
+      }
+      if (!cam || !canvasRect) {
+        skips.push({ mid: hit.mid, name: hit.name, reason: !cam ? 'no-camera' : 'no-canvas' });
+        return;
+      }
+      const raw = { x: hit.x, y: hit.y, coordSpace: hit.coordSpace || null };
       const pos = normalizeWorldPos(raw, cam);
-      if (!pos || !cam || !canvasRect) return;
+      if (!pos) {
+        skips.push({ mid: hit.mid, name: hit.name, reason: 'bad-position', x: hit.x, y: hit.y });
+        return;
+      }
       const screen = worldToScreenPoint(pos.x, pos.y, cam, canvasRect);
-      if (!screen || !screen.onScreen) return;
-      out.push({ mid: hit.mid, name: hit.name, x: screen.x, y: screen.y });
+      if (!screen) {
+        skips.push({ mid: hit.mid, name: hit.name, reason: 'no-screen-point' });
+        return;
+      }
+      if (!screen.onScreen) {
+        skips.push({ mid: hit.mid, name: hit.name, reason: 'off-screen', x: screen.x, y: screen.y });
+        return;
+      }
+      targets.push({ mid: hit.mid, name: hit.name, x: screen.x, y: screen.y });
     });
-    return out;
+    return { targets, skips };
+  }
+
+  function chestHighlightTargets(matches, cam, canvasRect) {
+    return explainChestHighlights(matches, cam, canvasRect).targets;
   }
 
   /**
@@ -303,11 +361,19 @@
     const rawItems = chest && chest.items;
     const hasItemData = Array.isArray(rawItems) || (rawItems && typeof rawItems === 'object');
     if (!chest || (!hasItemData && chest.capturedAt == null && chest.source == null)) {
-      return { title, lines: [], items: [], more: 0, hint: 'Open chest to preview', empty: true };
+      return { title, lines: [], items: [], more: 0, hint: 'Open this chest once to load its contents', empty: true };
     }
     const items = listChestItems(chest);
     if (items.length === 0) {
-      return { title, lines: [], items: [], more: 0, hint: 'Empty', empty: true };
+      const unknown = !hasItemData || chest.source === 'mapEntity';
+      return {
+        title,
+        lines: [],
+        items: [],
+        more: 0,
+        hint: unknown ? 'Open this chest once to load its contents' : 'Empty',
+        empty: true,
+      };
     }
     const shown = cap > 0 ? items.slice(0, cap) : items;
     const previewItems = shown.map((it) => {
@@ -344,8 +410,8 @@
   function orderStorageLocations(sections, currentMapId) {
     const list = Array.isArray(sections) ? sections.slice() : [];
     list.sort((a, b) => {
-      const aHere = !!(currentMapId && a && a.landId && String(a.landId) === String(currentMapId));
-      const bHere = !!(currentMapId && b && b.landId && String(b.landId) === String(currentMapId));
+      const aHere = !!(currentMapId && a && a.landId && sameMapId(a.landId, currentMapId));
+      const bHere = !!(currentMapId && b && b.landId && sameMapId(b.landId, currentMapId));
       if (aHere !== bHere) return aHere ? -1 : 1;
       const sortA = a && typeof a.sort === 'number' ? a.sort : 99;
       const sortB = b && typeof b.sort === 'number' ? b.sort : 99;
@@ -407,6 +473,10 @@
     CHEST_HIT_WORLD,
     TOOLTIP_CAP,
     CHEST_GRID_COLS,
+    normalizeItemId,
+    sameItemId,
+    canonicalMapId,
+    sameMapId,
     chestItemId,
     listChestItems,
     itemQtyInChest,
@@ -420,6 +490,7 @@
     chestLabel,
     chestOnMap,
     chestHighlightTargets,
+    explainChestHighlights,
     chestUnderPointer,
     formatChestPreview,
     chestTooltipRect,

@@ -29,6 +29,21 @@
   });
 
   const TAG = '[Pixels Companion]';
+  const PDC_COMMIT = '__PDC_COMMIT__';
+  const _pdcErrors = [];
+  let _pdcCollectLiveStorage = function () { return []; };
+  let _pdcCurrentMapId = function () { return null; };
+
+  function pdcRememberError(where, err, context) {
+    _pdcErrors.push({
+      at: new Date().toISOString(),
+      where,
+      message: err && err.message ? err.message : String(err),
+      stack: err && err.stack ? String(err.stack) : '',
+      context: context || null,
+    });
+    if (_pdcErrors.length > 20) _pdcErrors.shift();
+  }
 
   // ---------------------------------------------------------------------------
   // Auth token capture — installed before startPolling() so the first
@@ -1102,6 +1117,9 @@
   // ---------------------------------------------------------------------------
   function startPolling(game) {
     console.log(TAG, 'Polling started.');
+    _pdcCurrentMapId = function () {
+      try { return getScene()?.stateManager?.mapId ?? null; } catch (_) { return null; }
+    };
 
     function getScene() {
       try {
@@ -2589,9 +2607,9 @@
       slotForEach((slot) => {
         const itemId = slot?.item?.id ?? slot?.item ?? slot?.itemId ?? null;
         if (itemId == null) return;
-        const qty = typeof slot?.quantity === 'number' ? slot.quantity
-          : (typeof slot?.qty === 'number' ? slot.qty : 0);
-        items.push({ itemId: String(itemId), qty });
+        const qtyRaw = slot?.quantity ?? slot?.qty ?? 0;
+        const qty = Number(qtyRaw);
+        items.push({ itemId: String(itemId), qty: isFinite(qty) ? qty : 0 });
       });
       return items;
     }
@@ -2653,7 +2671,7 @@
           const x = pairs[p][0];
           const y = pairs[p][1];
           if (typeof x === 'number' && typeof y === 'number' && isFinite(x) && isFinite(y)) {
-            return { x, y };
+            return { x, y, source: i === 0 ? 'scene' : (i === 1 ? 'room' : 'selfPlayer') };
           }
         }
       }
@@ -2665,6 +2683,7 @@
       if (pos) {
         entry.x = pos.x;
         entry.y = pos.y;
+        entry.posSource = pos.source || 'entity';
         // Live Pixels nodes use Phaser pixel positions, including values under 512.
         entry.coordSpace = 'px';
       }
@@ -2681,17 +2700,15 @@
           for (const s of slots) {
             const itemId = s?.item?.id ?? s?.itemId ?? s?.item ?? null;
             if (itemId === null || itemId === undefined) continue;
-            const qty = typeof s?.quantity === 'number' ? s.quantity
-                      : typeof s?.qty      === 'number' ? s.qty : 0;
-            items.push({ itemId: String(itemId), qty });
+            const qty = Number(s?.quantity ?? s?.qty ?? 0);
+            items.push({ itemId: String(itemId), qty: isFinite(qty) ? qty : 0 });
           }
         } else if (slots && typeof slots === 'object') {
           for (const [k, s] of Object.entries(slots)) {
             const itemId = s?.item?.id ?? s?.itemId ?? s?.item ?? k ?? null;
             if (itemId === null || itemId === undefined) continue;
-            const qty = typeof s?.quantity === 'number' ? s.quantity
-                      : typeof s?.qty      === 'number' ? s.qty : 0;
-            items.push({ itemId: String(itemId), qty });
+            const qty = Number(s?.quantity ?? s?.qty ?? 0);
+            items.push({ itemId: String(itemId), qty: isFinite(qty) ? qty : 0 });
           }
         }
       };
@@ -4134,11 +4151,13 @@
               newEntries[midStr].x = pos.x;
               newEntries[midStr].y = pos.y;
               newEntries[midStr].coordSpace = 'px';
+              newEntries[midStr].posSource = mapEnt ? 'mapEntity' : 'playerEntity';
             }
           }
           if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
             newEntries[midStr].x = existing.x;
             newEntries[midStr].y = existing.y;
+            newEntries[midStr].posSource = existing.posSource || 'previous';
           }
         });
 
@@ -4167,11 +4186,13 @@
               newEntries[midStr].x = pos.x;
               newEntries[midStr].y = pos.y;
               newEntries[midStr].coordSpace = 'px';
+              newEntries[midStr].posSource = 'mapEntity';
             }
           }
           if (newEntries[midStr].x == null && existing && typeof existing.x === 'number') {
             newEntries[midStr].x = existing.x;
             newEntries[midStr].y = existing.y;
+            newEntries[midStr].posSource = existing.posSource || 'previous';
           }
           if (newEntries[midStr].x == null) {
             console.log(TAG, '[pdcDebug] storage chest has no world position', midStr, entityType);
@@ -4218,7 +4239,9 @@
         for (const [midStr, entry] of Object.entries(newEntries)) {
           saveToCompanion('chestCache', { mid: midStr, ...entry });
         }
-      } catch (_) {}
+      } catch (err) {
+        pdcRememberError('storage-scan', err, null);
+      }
     }, 2000);
 
     // ---- room.state.storage — backup while chest window is open — 2 s interval -
@@ -4405,6 +4428,39 @@
         console.error('[land-report] error in snapshot:', err);
       }
     }, 1000);
+
+    _pdcCollectLiveStorage = function () {
+      const found = [];
+      const scene = getScene();
+      const mapId = scene?.stateManager?.mapId ?? null;
+      const collections = [
+        ['map', scene?.stateManager?.room?.state?.entities],
+        ['selfPlayer', scene?.stateManager?.selfPlayer?.entities],
+      ];
+      collections.forEach(([source, collection]) => {
+        _forEachEntity(collection, (ent, mid) => {
+          const lib = _libraryEntity(ent && (ent.entity || ent.entityType));
+          const storage = ent && ent.storage;
+          const transient = !!(storage && storage.transient) || !!(lib && lib.storage && lib.storage.transient);
+          const isStorage = _isStorageContainer(ent) || (lib && lib.type === 'storage');
+          if (!isStorage && !transient) return;
+          const pos = _posFromEntity(ent);
+          found.push({
+            source,
+            mid: String(mid),
+            type: ent && (ent.entity || ent.entityType) || null,
+            libraryType: lib && lib.type || null,
+            slotCount: storage?.slotCount ?? storage?.size ?? lib?.storage?.slotCount ?? null,
+            transient,
+            classifiedStorage: _isStorageContainer(ent),
+            mapId: ent && ent.mapId ? String(ent.mapId) : (mapId != null ? String(mapId) : null),
+            position: pos,
+            firstSlots: _pdcFirstSlots(storage),
+          });
+        });
+      });
+      return found;
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -4430,6 +4486,87 @@
   // Expected: browser downloads "pixels-companion-export-YYYY-MM-DD.json"
   window.exportCompanionData = function () {
     saveToCompanion('__export', {});
+  };
+
+  function _pdcSlotShape(slot) {
+    if (slot == null) return null;
+    if (typeof slot !== 'object') return { type: typeof slot, value: String(slot) };
+    const item = slot.item;
+    return {
+      keys: Object.keys(slot).slice(0, 12),
+      item: item && typeof item === 'object'
+        ? { keys: Object.keys(item).slice(0, 8), id: item.id ?? item.itemId ?? null }
+        : (item ?? null),
+      itemId: slot.itemId ?? null,
+      id: slot.id ?? null,
+      quantity: slot.quantity ?? null,
+      qty: slot.qty ?? null,
+    };
+  }
+
+  function _pdcFirstSlots(storage) {
+    const slots = storage && storage.slots;
+    const out = [];
+    if (!slots) return out;
+    const push = (slot) => { if (out.length < 2) out.push(_pdcSlotShape(slot)); };
+    try {
+      if (typeof slots.forEach === 'function') slots.forEach(push);
+      else if (slots.$items && typeof slots.$items.forEach === 'function') slots.$items.forEach(push);
+      else if (Array.isArray(slots)) slots.forEach(push);
+    } catch (err) {
+      pdcRememberError('pdcDiag-slots', err, null);
+    }
+    return out;
+  }
+
+  function _pdcLiveStorageEntities() {
+    try { return _pdcCollectLiveStorage(); } catch (err) {
+      pdcRememberError('pdcDiag-live', err, null);
+      return [];
+    }
+  }
+
+  function _pdcAskContent() {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        window.removeEventListener('message', onMsg);
+        resolve(null);
+      }, 800);
+      function onMsg(event) {
+        if (event.source !== window) return;
+        if (!event.data || event.data.source !== 'pixels-companion-host' || event.data.category !== 'pdcDiagResponse') return;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMsg);
+        resolve(event.data.data || null);
+      }
+      window.addEventListener('message', onMsg);
+      window.postMessage({ source: 'pixels-companion-diag', category: 'pdcDiagRequest' }, '*');
+    });
+  }
+
+  // Page-console helper. Content scripts cannot define this on the page window.
+  //   localStorage.pdcDebug = '1'
+  //   await pdcDiag()
+  window.pdcDiag = async function pdcDiag() {
+    const content = await _pdcAskContent();
+    const report = {
+      version: (content && content.version) || '0.3.5',
+      commit: (content && content.commit) || PDC_COMMIT,
+      mapId: _pdcCurrentMapId() ?? (content && content.mapId) ?? null,
+      liveStorage: _pdcLiveStorageEntities(),
+      itemsMeta: content ? content.itemsMeta : { state: 'content-script-did-not-reply' },
+      cachedChests: content ? content.chests : [],
+      errors: [].concat((content && content.errors) || [], _pdcErrors).slice(-20),
+    };
+    const text = JSON.stringify(report, null, 2);
+    window.console.log(TAG, 'pdcDiag report\n' + text);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+      else window.console.warn(TAG, 'pdcDiag could not copy to the clipboard');
+    } catch (err) {
+      window.console.warn(TAG, 'pdcDiag clipboard copy failed', err);
+    }
+    return report;
   };
 
 })();

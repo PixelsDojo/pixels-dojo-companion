@@ -237,6 +237,10 @@ test('storage window docks to the chat panel instead of screen center', () => {
   assert.ok(!contentJs.includes("row.className = 'px-chest-tip-line'"), 'chest hover preview must not fall back to a written list');
   assert.ok(contentJs.includes("localStorage.getItem('pdcDebug')"), 'pdcDebug should turn on chest icon diagnostics');
   assert.ok(contentJs.includes('chestHighlightTargets'), 'highlight should draw every matching chest');
+  assert.ok(injectedJs.includes('window.pdcDiag'), 'page console should expose pdcDiag()');
+  assert.ok(contentJs.includes('pdcDiagRequest'), 'content script should answer pdcDiag()');
+  assert.ok(contentJs.includes('Open this chest once to load its contents') || read('extension/storage-lookup.js').includes('Open this chest once to load its contents'), 'missing chest contents should show a reason');
+  assert.ok(contentJs.includes('pdcRememberError'), 'preview and highlight failures should be recorded');
   assert.ok(contentJs.includes('repeat(6, 40px)'), 'chest hover grid should be 6 slots wide');
   assert.ok(injectedJs.includes('_isStorageContainer'), 'storage scan should use the game storage type, not chest names');
   assert.ok(contentJs.includes('_chestTipKey'), 'chest hover preview should not rebuild icons on every mouse move');

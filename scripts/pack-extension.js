@@ -104,6 +104,14 @@ function listExtensionFiles(dir, prefix) {
   return out;
 }
 
+function gitCommit() {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  } catch (_) {
+    return 'unknown';
+  }
+}
+
 function buildZip(version) {
   fs.mkdirSync(RELEASE_DIR, { recursive: true });
   const zipName = 'pixels-dojo-companion-v' + version + '.zip';
@@ -113,10 +121,25 @@ function buildZip(version) {
   const files = listExtensionFiles(EXT_DIR, '');
   if (!files.includes('manifest.json')) fail('extension/manifest.json missing from pack list');
 
+  const stage = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pdc-pack-'));
+  const commit = gitCommit();
   try {
-    execFileSync('zip', ['-X', '-q', zipPath, ...files], { cwd: EXT_DIR, stdio: 'pipe' });
+    for (const rel of files) {
+      const src = path.join(EXT_DIR, rel);
+      const dest = path.join(stage, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      if (rel === 'content.js' || rel === 'injected.js') {
+        const text = fs.readFileSync(src, 'utf8').split('__PDC_COMMIT__').join(commit);
+        fs.writeFileSync(dest, text);
+      } else {
+        fs.copyFileSync(src, dest);
+      }
+    }
+    execFileSync('zip', ['-X', '-q', zipPath, ...files], { cwd: stage, stdio: 'pipe' });
   } catch (err) {
     fail('zip failed: ' + ((err.stderr && err.stderr.toString()) || err.message));
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
   }
   return zipPath;
 }

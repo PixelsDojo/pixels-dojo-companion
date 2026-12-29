@@ -32,6 +32,38 @@
   });
 
   const TAG = '[Pixels Companion]';
+  const PDC_COMMIT = '__PDC_COMMIT__';
+  const _pdcErrors = [];
+  let _pdcLastPreviewLog = '';
+  let _pdcLastHighlightLog = '';
+
+  function pdcDebugOn() {
+    try {
+      return window.PX_COMPANION_DEBUG === true
+        || window.localStorage.getItem('pxCompanionDebug') === '1'
+        || window.localStorage.getItem('pdcDebug') === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function pdcRememberError(where, err, context) {
+    const entry = {
+      at: new Date().toISOString(),
+      where,
+      message: err && err.message ? err.message : String(err),
+      stack: err && err.stack ? String(err.stack) : '',
+      context: context || null,
+    };
+    _pdcErrors.push(entry);
+    if (_pdcErrors.length > 20) _pdcErrors.shift();
+    window.console.warn(TAG, '[pdc] ' + where, entry.message, context || '', entry.stack);
+  }
+
+  function pdcLog(step, detail) {
+    if (!pdcDebugOn()) return;
+    window.console.log(TAG, '[pdcDebug]', step, detail);
+  }
 
   // Backend: the companion API on the Pixels Dojo site.
   // Set to an empty string to disable backend reporting without removing any code.
@@ -443,6 +475,14 @@
     // Reject anything that isn't tagged as ours.
     if (event.data && event.data.source === 'pixels-companion-market') {
       companion.onMarketFilterResult(event.data.data);
+      return;
+    }
+    if (event.data && event.data.source === 'pixels-companion-diag' && event.data.category === 'pdcDiagRequest') {
+      window.postMessage({
+        source: 'pixels-companion-host',
+        category: 'pdcDiagResponse',
+        data: companion.buildContentDiag(),
+      }, '*');
       return;
     }
     if (!event.data || event.data.source !== 'pixels-companion') return;
@@ -2505,7 +2545,7 @@
           if (_storageHoverItemId || _storageLookupItemId) updateChestHighlights();
           if (_chestPointer) updateChestHoverTooltip();
         } catch (err) {
-          console.warn(TAG, 'float loop recovered', err);
+          pdcRememberError('float-loop', err, null);
         }
         requestAnimationFrame(tick);
       }
@@ -3271,14 +3311,28 @@
 
     // ---- Storage pop-up -------------------------------------------------------
 
+    let _storageMetaStatus = { state: 'idle', count: 0, error: null, loadedAt: null };
+
     async function _loadStorageMeta() {
       if (_storageMeta) return _storageMeta;
       if (_storageMetaPromise) return _storageMetaPromise;
+      _storageMetaStatus = { state: 'loading', count: 0, error: null, loadedAt: null };
       _storageMetaPromise = (async () => {
         try {
           const res = await fetch(backendUrl(`/api/items-meta`));
-          if (res.ok) _storageMeta = await res.json();
-        } catch (_) {}
+          if (!res.ok) {
+            _storageMetaStatus = { state: 'http-error', count: 0, error: 'HTTP ' + res.status, loadedAt: null };
+            pdcLog('items-meta', _storageMetaStatus);
+          } else {
+            _storageMeta = await res.json();
+            const count = _storageMeta && typeof _storageMeta === 'object' ? Object.keys(_storageMeta).length : 0;
+            _storageMetaStatus = { state: 'loaded', count, error: null, loadedAt: Date.now() };
+            pdcLog('items-meta', _storageMetaStatus);
+          }
+        } catch (err) {
+          _storageMetaStatus = { state: 'fetch-failed', count: 0, error: err && err.message ? err.message : String(err), loadedAt: null };
+          pdcRememberError('items-meta', err, { url: backendUrl('/api/items-meta') });
+        }
         if (!_storageMeta) _storageMetaPromise = null;
         return _storageMeta;
       })();
@@ -3287,14 +3341,15 @@
 
     function _stParseMapLabel(mapId) {
       if (!mapId) return { label: 'Location not seen yet', sort: 99 };
-      if (mapId.startsWith('shareInterior')) {
-        const suffix = mapId.slice('shareInterior'.length);
-        const nft = suffix.match(/^pixelsNFTFarm-?(\d+)/);
+      const mapKey = String(mapId);
+      if (mapKey.toLowerCase().startsWith('shareinterior')) {
+        const suffix = mapKey.slice('shareInterior'.length);
+        const nft = suffix.match(/^pixelsNFTFarm-?(\d+)/i);
         if (nft) return { label: `Land ${nft[1]} — inside`, sort: 20 + parseInt(nft[1], 10) };
         return { label: 'Speck — inside', sort: 1 };
       }
-      if (mapId.startsWith('shareRent')) return { label: 'Speck — outside', sort: 0 };
-      const nftMatch = mapId.match(/^pixelsNFTFarm-?(\d+)/);
+      if (mapKey.toLowerCase().startsWith('sharerent')) return { label: 'Speck — outside', sort: 0 };
+      const nftMatch = mapKey.match(/^pixelsNFTFarm-?(\d+)/i);
       if (nftMatch) return { label: `Land ${nftMatch[1]} — outside`, sort: 10 + parseInt(nftMatch[1], 10) };
       return { label: mapId, sort: 50 };
     }
@@ -3395,7 +3450,9 @@
     }
 
     function _stName(itemId, meta) {
-      return meta?.[itemId]?.name ?? itemId;
+      if (meta?.[itemId]?.name) return meta[itemId].name;
+      const info = lookupStorageMeta(itemId);
+      return (info && info.name) || itemId;
     }
 
     let taskboardDrawerOpen = false;
@@ -3579,6 +3636,18 @@
     }
 
     function updateChestHighlights() {
+      try {
+        updateChestHighlightsInner();
+      } catch (err) {
+        pdcRememberError('highlight', err, {
+          hoverItemId: _storageHoverItemId,
+          pinnedItemId: _storageLookupItemId,
+          mapId: _currentMapId(),
+        });
+      }
+    }
+
+    function updateChestHighlightsInner() {
       const layer = document.getElementById('px-chest-highlight-layer');
       if (!layer) return;
       const api = _storageApi();
@@ -3590,18 +3659,39 @@
         layer.innerHTML = '';
         return;
       }
-      const matches = api.findChestsWithItem(ctx.storageChests ?? {}, highlightId, _currentMapId());
+      const chests = ctx.storageChests ?? {};
+      const scanned = Object.keys(chests).map((mid) => {
+        const chest = chests[mid] || {};
+        const qty = api.itemQtyInChest ? api.itemQtyInChest(chest, highlightId) : 0;
+        return {
+          mid,
+          type: chest.entityType || null,
+          map: chest.landId || null,
+          x: chest.x ?? null,
+          y: chest.y ?? null,
+          posSource: chest.posSource || (typeof chest.x === 'number' ? 'cache' : null),
+          qty,
+        };
+      });
+      const matches = api.findChestsWithItem(chests, highlightId, _currentMapId());
       const cam = latestCameraFrame;
       const canvas = _gameCanvas();
       const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
-      const targets = typeof api.chestHighlightTargets === 'function'
-        ? api.chestHighlightTargets(matches, cam, canvasRect)
-        : [];
-      console.log(TAG, '[hover] highlight', highlightId, 'matches', matches.length, 'markers', targets.length);
-      if (matches.length !== targets.length) {
-        console.log(TAG, '[hover] highlight skipped chests', matches.filter((hit) => !targets.some((t) => t.mid === hit.mid)).map((hit) => ({
-          mid: hit.mid, name: hit.name, x: hit.x, y: hit.y, onCurrentMap: hit.onCurrentMap,
-        })));
+      const explained = typeof api.explainChestHighlights === 'function'
+        ? api.explainChestHighlights(matches, cam, canvasRect)
+        : { targets: (typeof api.chestHighlightTargets === 'function' ? api.chestHighlightTargets(matches, cam, canvasRect) : []), skips: [] };
+      const targets = explained.targets || [];
+      const logKey = highlightId + '|' + matches.map((m) => m.mid).join(',') + '|' + targets.length + '|' + (explained.skips || []).map((s) => s.mid + ':' + s.reason).join(',');
+      if (logKey !== _pdcLastHighlightLog) {
+        _pdcLastHighlightLog = logKey;
+        pdcLog('highlight', {
+          itemId: highlightId,
+          mapId: _currentMapId(),
+          scanned,
+          matches: matches.map((hit) => ({ mid: hit.mid, name: hit.name, qty: hit.qty, landId: hit.landId, x: hit.x, y: hit.y, onCurrentMap: hit.onCurrentMap })),
+          markers: targets,
+          skips: explained.skips || [],
+        });
       }
       layer.innerHTML = '';
       targets.forEach((hit) => {
@@ -3630,9 +3720,20 @@
       _chestTipKey = '';
     }
 
+    function lookupStorageMeta(itemId) {
+      if (!_storageMeta || !itemId) return null;
+      if (_storageMeta[itemId]) return _storageMeta[itemId];
+      const want = String(itemId).trim().toLowerCase();
+      const keys = Object.keys(_storageMeta);
+      for (let i = 0; i < keys.length; i++) {
+        if (String(keys[i]).trim().toLowerCase() === want) return _storageMeta[keys[i]];
+      }
+      return null;
+    }
+
     function chestItemName(itemId) {
-      const named = _storageMeta && _storageMeta[itemId] && _storageMeta[itemId].name;
-      if (named) return named;
+      const info = lookupStorageMeta(itemId);
+      if (info && info.name) return info.name;
       return String(itemId || '').replace(/^itm_/, '').replace(/_/g, ' ');
     }
 
@@ -3658,8 +3759,9 @@
         qty.textContent = String(it.qty);
         const name = (it.name && String(it.name).trim()) || chestItemName(it.itemId) || 'item';
         const shortName = shortChestItemName(name);
-        const info = _storageMeta && it.itemId ? _storageMeta[it.itemId] : null;
+        const info = lookupStorageMeta(it.itemId);
         const imageUrl = info && typeof info.imageUrl === 'string' ? info.imageUrl : '';
+        pdcLog('preview-icon', { itemId: it.itemId, metaName: info && info.name || null, imageUrl: imageUrl || null, metaReady: !!_storageMeta });
         const addFallback = (reason) => {
           if (cell.querySelector('.px-chest-tip-name')) return;
           const fallback = document.createElement('span');
@@ -3694,10 +3796,42 @@
       return !!target.closest('#px-companion-panel, #px-storage-modal-box, #px-notebook-modal, #px-premium-modal, #px-companion-toggle, #px-float-sprite, #px-taskboard-drawer');
     }
 
+    function showChestTooltipReason(tip, title, reason) {
+      if (!tip) return;
+      tip.innerHTML = '';
+      const head = document.createElement('div');
+      head.className = 'px-chest-tip-title';
+      head.textContent = title || 'Chest';
+      tip.appendChild(head);
+      const hint = document.createElement('div');
+      hint.className = 'px-chest-tip-hint';
+      hint.textContent = reason;
+      tip.appendChild(hint);
+      tip.classList.add('px-chest-tooltip-visible');
+      _chestTipKey = 'reason|' + title + '|' + reason;
+    }
+
     function updateChestHoverTooltip() {
+      try {
+        updateChestHoverTooltipInner();
+      } catch (err) {
+        pdcRememberError('preview', err, {
+          pointer: _chestPointer,
+          mapId: _currentMapId(),
+          meta: _storageMetaStatus,
+        });
+        const tip = document.getElementById('px-chest-tooltip');
+        showChestTooltipReason(tip, 'Chest', 'Preview failed. Run pdcDiag() and paste the report.');
+      }
+    }
+
+    function updateChestHoverTooltipInner() {
       const api = _storageApi();
       const tip = document.getElementById('px-chest-tooltip');
       if (!api || !tip || !_chestPointer || _chestPointerDown || pointerOverCompanionUi(_chestHoverTarget)) {
+        if (_chestPointer && (!api || !tip)) {
+          pdcLog('preview-skip', { reason: !api ? 'storage api missing' : (!tip ? 'tooltip element missing' : 'no pointer') });
+        }
         hideChestTooltip();
         return;
       }
@@ -3710,14 +3844,29 @@
       const canvas = _gameCanvas();
       const canvasRect = canvas ? canvas.getBoundingClientRect() : null;
       const ctx = latestPlayerContext ?? {};
+      const chests = ctx.storageChests ?? {};
       const hit = api.chestUnderPointer(
-        ctx.storageChests ?? {},
+        chests,
         _currentMapId(),
         _chestPointer,
         cam,
         canvasRect
       );
       if (!hit) {
+        const missKey = 'miss|' + (_currentMapId() || '') + '|' + Object.keys(chests).length + '|' + (cam ? 'cam' : 'nocam');
+        if (missKey !== _pdcLastPreviewLog) {
+          _pdcLastPreviewLog = missKey;
+          pdcLog('preview-miss', {
+            pointer: _chestPointer,
+            mapId: _currentMapId(),
+            camera: cam ? { scrollX: cam.scrollX, scrollY: cam.scrollY, worldWidth: cam.worldWidth, worldHeight: cam.worldHeight } : null,
+            canvas: canvasRect ? { left: canvasRect.left, top: canvasRect.top, width: canvasRect.width, height: canvasRect.height } : null,
+            chests: Object.keys(chests).map((mid) => {
+              const chest = chests[mid] || {};
+              return { mid, type: chest.entityType || null, map: chest.landId || null, x: chest.x ?? null, y: chest.y ?? null, source: chest.source || null };
+            }),
+          });
+        }
         hideChestTooltip();
         return;
       }
@@ -3726,11 +3875,28 @@
           if (_storageMeta && _chestPointer) updateChestHoverTooltip();
         });
       }
+      const rawItems = hit.chest && hit.chest.items;
+      const resolved = api.listChestItems ? api.listChestItems(hit.chest) : [];
       const preview = api.formatChestPreview(hit.chest, {
         mid: hit.mid,
         nameOf: chestItemName,
       });
-      console.log(TAG, '[hover] chest', hit.mid, 'items', (preview.items || []).length, 'hint', preview.hint || '');
+      const previewKey = hit.mid + '|' + (preview.items || []).length + '|' + (preview.hint || '');
+      if (previewKey !== _pdcLastPreviewLog) {
+        _pdcLastPreviewLog = previewKey;
+        pdcLog('preview-hit', {
+          mid: hit.mid,
+          type: hit.chest && hit.chest.entityType || null,
+          map: hit.chest && hit.chest.landId || null,
+          source: hit.chest && hit.chest.source || null,
+          storage: true,
+          slotShape: Array.isArray(rawItems) ? 'array' : (rawItems && typeof rawItems === 'object' ? 'object' : typeof rawItems),
+          rawFirstSlots: Array.isArray(rawItems) ? rawItems.slice(0, 2) : rawItems,
+          itemIds: resolved.map((it) => it.itemId + ':' + it.qty),
+          meta: _storageMetaStatus,
+          hint: preview.hint || null,
+        });
+      }
       const tipKey = [
         hit.mid,
         _storageMeta ? 'meta' : 'pending',
@@ -3746,7 +3912,16 @@
         title.textContent = preview.title;
         tip.appendChild(title);
         if (preview.items && preview.items.length) {
-          renderChestTooltipItems(tip, preview);
+          try {
+            renderChestTooltipItems(tip, preview);
+          } catch (err) {
+            pdcRememberError('preview-render', err, { mid: hit.mid, items: preview.items });
+            showChestTooltipReason(tip, preview.title, 'Could not draw this chest. Run pdcDiag() and paste the report.');
+            return;
+          }
+        } else if (!preview.hint) {
+          showChestTooltipReason(tip, preview.title, 'Open this chest once to load its contents');
+          return;
         }
         if (preview.more > 0) {
           const more = document.createElement('div');
@@ -4988,6 +5163,37 @@
       return lines.slice(0, 5);
     }
 
+    function buildContentDiag() {
+      const ctx = latestPlayerContext ?? {};
+      const chests = ctx.storageChests ?? {};
+      return {
+        version: EXT_VERSION,
+        commit: PDC_COMMIT,
+        mapId: ctx.mapId ?? null,
+        itemsMeta: _storageMetaStatus,
+        chests: Object.keys(chests).map((mid) => {
+          const chest = chests[mid] || {};
+          const items = Array.isArray(chest.items) ? chest.items : [];
+          return {
+            mid,
+            type: chest.entityType || null,
+            name: chest.storageName || null,
+            landId: chest.landId || null,
+            source: chest.source || null,
+            capturedAt: chest.capturedAt || null,
+            ageMs: chest.capturedAt ? (Date.now() - chest.capturedAt) : null,
+            x: chest.x ?? null,
+            y: chest.y ?? null,
+            posSource: chest.posSource || null,
+            slotCount: chest.size ?? null,
+            itemCount: items.length,
+            firstSlots: items.slice(0, 2),
+          };
+        }),
+        errors: _pdcErrors.slice(),
+      };
+    }
+
     return {
       get latestPlayerContext() { return latestPlayerContext; },
       set latestPlayerContext(v) { latestPlayerContext = v; },
@@ -4995,6 +5201,7 @@
       onCameraFrame,
       onPlayerContext,
       onMarketFilterResult,
+      buildContentDiag,
     };
   })();
 

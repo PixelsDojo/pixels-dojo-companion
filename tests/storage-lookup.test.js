@@ -153,7 +153,7 @@ test('hover preview hits the current-map chest and formats item quantities', () 
 
 test('unscanned chest preview stays a quiet hint', () => {
   const preview = storage.formatChestPreview({ storageName: 'Locked chest' }, { mid: 'z9' });
-  assert.strictEqual(preview.hint, 'Open chest to preview');
+  assert.strictEqual(preview.hint, 'Open this chest once to load its contents');
   assert.strictEqual(preview.lines.length, 0);
   assert.deepStrictEqual(preview.items, []);
 });
@@ -324,6 +324,69 @@ test('an item spread across regular and special chests highlights every current-
   const markers = storage.chestHighlightTargets(hits, cam, canvas);
   assert.strictEqual(markers.length, 3);
   assert.deepStrictEqual(markers.map((m) => m.mid).sort(), ['neon', 'wood', 'xmas']);
+});
+
+test('live farm ids still match when case or farm alias differs', () => {
+  const chests = {
+    xmas: {
+      entityType: 'ent_xmasStorage_24',
+      storageName: 'Christmas chest',
+      landId: 'ShareInterior',
+      x: 2040, y: 1280, coordSpace: 'px',
+      capturedAt: 1,
+      source: 'mapEntity',
+      items: [{ itemId: 'itm_popberryfruit', qty: 8 }],
+    },
+    farm: {
+      entityType: 'ent_storageChest',
+      storageName: 'Land chest',
+      landId: 'farmLand12',
+      x: 400, y: 300, coordSpace: 'px',
+      items: [
+        { item: { id: 'itm_Stick' }, quantity: '3' },
+        { item: { id: 'itm_Stick' }, quantity: 2 },
+      ],
+    },
+  };
+  const hits = storage.findChestsWithItem(chests, 'itm_popberryFruit', 'shareInterior');
+  assert.strictEqual(hits.length, 1);
+  assert.strictEqual(hits[0].mid, 'xmas');
+  assert.strictEqual(hits[0].onCurrentMap, true);
+  const cam = { scrollX: 1600, scrollY: 1200, worldWidth: 668, worldHeight: 292.5 };
+  const canvas = { left: 0, top: 0, width: 1336, height: 585 };
+  const screen = storage.worldToScreenPoint(2040, 1280, cam, canvas);
+  const hover = storage.chestUnderPointer(chests, 'shareInterior', { x: screen.x, y: screen.y }, cam, canvas);
+  assert.ok(hover, 'hover should hit a chest whose land id differs only by case');
+  assert.strictEqual(hover.mid, 'xmas');
+
+  const stick = storage.findChestsWithItem(chests, 'itm_stick', 'pixelsNFTFarm-12');
+  assert.strictEqual(stick.length, 1);
+  assert.strictEqual(stick[0].qty, 5);
+  assert.strictEqual(stick[0].onCurrentMap, true);
+});
+
+test('a chest with no position is reported instead of silently dropping the highlight', () => {
+  const hits = storage.findChestsWithItem({
+    cotton: {
+      storageName: 'Cotton chest',
+      landId: 'shareInterior',
+      items: [{ itemId: 'itm_cotton', qty: 9 }],
+    },
+  }, 'itm_cotton', 'shareInterior');
+  const explained = storage.explainChestHighlights(hits, { scrollX: 0, scrollY: 0, worldWidth: 100, worldHeight: 100 }, { left: 0, top: 0, width: 100, height: 100 });
+  assert.strictEqual(explained.targets.length, 0);
+  assert.strictEqual(explained.skips[0].reason, 'no-position');
+});
+
+test('a chest whose slots have not loaded asks the player to open it', () => {
+  const preview = storage.formatChestPreview({
+    storageName: 'Gummy chest',
+    source: 'mapEntity',
+    capturedAt: 1,
+    items: [],
+  }, { mid: 'gummy' });
+  assert.strictEqual(preview.hint, 'Open this chest once to load its contents');
+  assert.deepStrictEqual(preview.items, []);
 });
 
 test('chest tooltip clamps inside the viewport above the chest', () => {
